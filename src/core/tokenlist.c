@@ -105,6 +105,12 @@ static dom_exception _dom_tokenlist_make_room(dom_tokenlist *list)
 	return DOM_NO_ERR;
 }
 
+/* ASCII whitespace, which separates tokens (DOM, "ordered set parser") */
+static bool is_space(char c)
+{
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+}
+
 static dom_exception _dom_tokenlist_reparse(dom_tokenlist *list)
 {
 	dom_exception exc;
@@ -137,16 +143,16 @@ static dom_exception _dom_tokenlist_reparse(dom_tokenlist *list)
 	/* OK, there's something here to do, so let's do it... */
 
 	/* Count number of entries */
-	for (pos = dom_string_data(value), remaining = dom_string_length(value);
+	for (pos = dom_string_data(value), remaining = dom_string_byte_length(value);
 	     remaining > 0;) {
-		if (*pos != ' ') {
-			while (*pos != ' ' && remaining > 0) {
+		if (!is_space(*pos)) {
+			while (!is_space(*pos) && remaining > 0) {
 				remaining--;
 				pos++;
 			}
 			n_entries++;
 		} else {
-			while (*pos == ' ' && remaining > 0) {
+			while (is_space(*pos) && remaining > 0) {
 				remaining--;
 				pos++;
 			}
@@ -174,12 +180,12 @@ static dom_exception _dom_tokenlist_reparse(dom_tokenlist *list)
 
 	/* And now parse those entries into the buffer */
 	for (pos = dom_string_data(value),
-	    remaining = dom_string_length(value),
+	    remaining = dom_string_byte_length(value),
 	    n_entries = 0;
 	     remaining > 0;) {
-		if (*pos != ' ') {
+		if (!is_space(*pos)) {
 			const char *s = pos;
-			while (*pos != ' ' && remaining > 0) {
+			while (!is_space(*pos) && remaining > 0) {
 				pos++;
 				remaining--;
 			}
@@ -205,7 +211,7 @@ static dom_exception _dom_tokenlist_reparse(dom_tokenlist *list)
 				list->len++;
 			}
 		} else {
-			while (*pos == ' ' && remaining > 0) {
+			while (is_space(*pos) && remaining > 0) {
 				pos++;
 				remaining--;
 			}
@@ -237,14 +243,14 @@ static dom_exception _dom_tokenlist_reify(dom_tokenlist *list)
 	}
 
 	for (n = 0; n < list->len; ++n)
-		nchars += dom_string_length(list->entries[n]);
+		nchars += dom_string_byte_length(list->entries[n]);
 
 	buffer = calloc(1, nchars + list->len);
 	if (buffer == NULL)
 		return DOM_NO_MEM_ERR;
 
 	for (next = buffer, n = 0; n < list->len; ++n) {
-		uint32_t slen = dom_string_length(list->entries[n]);
+		uint32_t slen = dom_string_byte_length(list->entries[n]);
 		memcpy(next, dom_string_data(list->entries[n]), slen);
 		next[slen] = ' ';
 		next += slen + 1;

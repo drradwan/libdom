@@ -92,6 +92,8 @@ static void _dom_element_destroy_classes(struct dom_element *ele)
 static dom_exception _dom_element_create_classes(struct dom_element *ele,
 		const char *value)
 {
+	/* ASCII whitespace separates the names (HTML 3.2.6) */
+	static const char space[] = " \t\n\r\f";
 	const char *pos;
 	lwc_string **classes = NULL;
 	uint32_t n_classes = 0;
@@ -100,15 +102,10 @@ static dom_exception _dom_element_create_classes(struct dom_element *ele,
 	_dom_element_destroy_classes(ele);
 
 	/* Count number of classes */
-	for (pos = value; *pos != '\0'; ) {
-		if (*pos != ' ') {
-			while (*pos != ' ' && *pos != '\0')
-				pos++;
-			n_classes++;
-		} else {
-			while (*pos == ' ')
-				pos++;
-		}
+	for (pos = value + strspn(value, space); *pos != '\0';
+			pos += strspn(pos, space)) {
+		pos += strcspn(pos, space);
+		n_classes++;
 	}
 
 	/* If there are some, unpack them */
@@ -117,20 +114,16 @@ static dom_exception _dom_element_create_classes(struct dom_element *ele,
 		if (classes == NULL)
 			return DOM_NO_MEM_ERR;
 
-		for (pos = value, n_classes = 0;
-				*pos != '\0'; ) {
-			if (*pos != ' ') {
-				const char *s = pos;
-				while (*pos != ' ' && *pos != '\0')
-					pos++;
-				if (lwc_intern_string(s, pos - s, 
-						&classes[n_classes++]) !=
-						lwc_error_ok)
-					goto error;
-			} else {
-				while (*pos == ' ')
-					pos++;
-			}
+		n_classes = 0;
+		for (pos = value + strspn(value, space); *pos != '\0';
+				pos += strspn(pos, space)) {
+			size_t len = strcspn(pos, space);
+
+			if (lwc_intern_string(pos, len, &classes[n_classes]) !=
+					lwc_error_ok)
+				goto error;
+			n_classes++;
+			pos += len;
 		}
 	}
 
@@ -204,6 +197,20 @@ static dom_attr_list * _dom_element_attr_list_find_by_name(
 		return NULL;
 
 	do {
+		if (namespace == NULL && attr->namespace != NULL) {
+			/* Without a namespace the qualified name counts */
+			dom_string *qname;
+			bool same;
+
+			if (dom_node_get_node_name(attr->attr, &qname) !=
+					DOM_NO_ERR)
+				return NULL;
+			same = dom_string_isequal(name, qname);
+			dom_string_unref(qname);
+			if (same)
+				return attr;
+		}
+
 		if (((namespace == NULL && attr->namespace == NULL) ||
 				(namespace != NULL && attr->namespace != NULL &&
 						dom_string_isequal(namespace,
@@ -468,7 +475,8 @@ static dom_attr_list *_dom_element_attr_list_clone(dom_attr_list *list,
 static dom_exception _dom_element_get_attr(struct dom_element *element,
 		dom_string *namespace, dom_string *name, dom_string **value);
 static dom_exception _dom_element_set_attr(struct dom_element *element,
-		dom_string *namespace, dom_string *name, dom_string *value);
+		dom_string *namespace, dom_string *prefix,
+		dom_string *name, dom_string *value);
 static dom_exception _dom_element_remove_attr(struct dom_element *element,
 		dom_string *namespace, dom_string *name);
 
@@ -527,6 +535,32 @@ static struct nnm_operation attributes_opt = {
 
 /*----------------------------------------------------------------------*/
 /* Constructors and Destructors */
+
+/**
+ * Give the attributes of an element to another document
+ *
+ * \param element  The element
+ * \param doc      The document that adopts it
+ */
+void _dom_element_attributes_set_owner(struct dom_element *element,
+		struct dom_document *doc)
+{
+	dom_attr_list *entry = element->attributes;
+
+	if (entry == NULL)
+		return;
+
+	do {
+		dom_node_internal *attr = (dom_node_internal *) entry->attr;
+		dom_node_internal *child;
+
+		attr->owner = doc;
+		for (child = attr->first_child; child != NULL;
+				child = child->next)
+			child->owner = doc;
+		entry = _dom_element_attr_list_next(entry);
+	} while (entry != element->attributes);
+}
 
 /**
  * Create an element node
@@ -702,7 +736,7 @@ dom_exception _dom_element_get_attribute(struct dom_element *element,
 dom_exception _dom_element_set_attribute(struct dom_element *element,
 		dom_string *name, dom_string *value)
 {
-	return _dom_element_set_attr(element, NULL, name, value);
+	return _dom_element_set_attr(element, NULL, NULL, name, value);
 }
 
 /**
@@ -889,7 +923,8 @@ dom_exception _dom_element_set_attribute_ns(struct dom_element *element,
 		return DOM_NAMESPACE_ERR;
 	}
 
-	err = _dom_element_set_attr(element, namespace, localname, value);
+	err = _dom_element_set_attr(element, namespace, prefix, localname,
+			value);
 
 	dom_string_unref(prefix);
 	dom_string_unref(localname);
@@ -1345,8 +1380,7 @@ dom_exception _dom_element_get_attributes(dom_node_internal *node,
 /* Overload function of Node, please refer src/core/node.c for detail */
 dom_exception _dom_element_has_attributes(dom_node_internal *node, bool *result)
 {
-	UNUSED(node);
-	*result = true;
+	*result = ((dom_element *) node)->attributes != NULL;
 
 	return DOM_NO_ERR;
 }
@@ -1636,7 +1670,8 @@ dom_exception _dom_element_get_attr(struct dom_element *element,
  * \return DOM_NO_ERR on success, appropriate dom_exception on failure.
  */
 dom_exception _dom_element_set_attr(struct dom_element *element,
-		dom_string *namespace, dom_string *name, dom_string *value)
+		dom_string *namespace, dom_string *prefix,
+		dom_string *name, dom_string *value)
 {
 	dom_attr_list *match;
 	dom_node_internal *e = (dom_node_internal *) element;
@@ -1676,6 +1711,15 @@ dom_exception _dom_element_set_attr(struct dom_element *element,
 		if (err != DOM_NO_ERR)
 			return err;
 
+		/* The class cache is built from this attribute */
+		if (namespace == NULL &&
+				dom_string_isequal(name, doc->class_string)) {
+			err = _dom_element_create_classes(element,
+					dom_string_data(value));
+			if (err != DOM_NO_ERR)
+				return err;
+		}
+
 		success = true;
 		err = _dom_dispatch_subtree_modified_event(doc,
 				(dom_event_target *) e, &success);
@@ -1688,7 +1732,7 @@ dom_exception _dom_element_set_attr(struct dom_element *element,
 		struct dom_document *doc;
 		bool success = true;
 
-		err = _dom_attr_create(e->owner, name, namespace, NULL,
+		err = _dom_attr_create(e->owner, name, namespace, prefix,
 				true, &attr);
 		if (err != DOM_NO_ERR)
 			return err;

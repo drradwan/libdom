@@ -213,8 +213,15 @@ dom_exception dom_html_collection_named_item(dom_html_collection *col,
 		dom_string *name, struct dom_node **node)
 {
 	struct dom_node_internal *n = col->root;
-	dom_html_document *doc = (dom_html_document *)dom_node_get_owner(n);
+	/* Use col->doc instead of dom_node_get_owner(n) — the root
+	 * element's owner can be NULL for document.write-created trees. */
+	dom_html_document *doc = col->doc;
 	dom_exception err;
+
+	if (doc == NULL || name == NULL) {
+		*node = NULL;
+		return DOM_NO_ERR;
+	}
 
 	while (n != NULL) {
 		if (n->type == DOM_ELEMENT_NODE &&

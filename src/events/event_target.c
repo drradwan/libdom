@@ -230,9 +230,7 @@ dom_exception _dom_event_target_dispatch(dom_event_target *et,
 				if ((le->capture && 
 						phase == DOM_CAPTURING_PHASE) ||
 				    (le->capture == false && 
-						phase == DOM_BUBBLING_PHASE) ||
-				    (evt->target == evt->current && 
-						phase == DOM_AT_TARGET)) {
+						phase == DOM_BUBBLING_PHASE)) {
 					le->listener->handler(evt, 
 							le->listener->pw);
 					/* If the handler called

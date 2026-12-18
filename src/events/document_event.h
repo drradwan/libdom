@@ -39,6 +39,9 @@ struct dom_document_event_internal {
 	dom_events_default_action_fetcher actions;
 			/**< The default action fetecher */
 	void *actions_ctx; /**< The default action fetcher context */
+	dom_document_window_handler window;
+			/**< What stands above the document in an event's path */
+	void *window_pw;	/**< Client data for window */
 	struct lwc_string_s *event_types[DOM_EVENT_COUNT];
 			/**< Events type names */
 };

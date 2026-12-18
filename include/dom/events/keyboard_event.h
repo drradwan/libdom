@@ -23,6 +23,9 @@ typedef enum {
 	DOM_KEY_LOCATION_NUMPAD = 3
 } dom_key_location;
 
+dom_exception dom_keyboard_event_get_repeat(dom_keyboard_event *evt,
+		bool *repeat);
+
 dom_exception _dom_keyboard_event_create(dom_keyboard_event **evt);
 #define dom_keyboard_event_create(n) \
 		_dom_keyboard_event_create((dom_keyboard_event **) (n))

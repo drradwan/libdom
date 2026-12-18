@@ -83,6 +83,22 @@ typedef dom_default_action_callback (*dom_events_default_action_fetcher)
 		(dom_string *type, dom_default_action_phase phase, 
 		void **pw);
 
+struct dom_document;
+
+/**
+ * Handler for the window, which is above the document in the path of every
+ * event but load and the mutation events
+ *
+ * \param evt      The event; it has no current target during the call
+ * \param capture  Whether the event is on its way down
+ * \param pw       Client data
+ */
+typedef void (*dom_document_window_handler)(struct dom_event *evt,
+		bool capture, void *pw);
+
+void dom_document_set_window_handler(struct dom_document *doc,
+		dom_document_window_handler handler, void *pw);
+
 dom_exception _dom_document_event_create_event(dom_document_event *de,
 		dom_string *type, struct dom_event **evt);
 #define dom_document_event_create_event(d, t, e) \

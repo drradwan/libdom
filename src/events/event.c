@@ -68,12 +68,16 @@ void _dom_event_finalise(dom_event *evt)
 	if (evt->namespace != NULL)
 		dom_string_unref(evt->namespace);
 	
+	if (evt->target != NULL)
+		dom_node_unref(evt->target);
+
 	evt->stop = false;
 	evt->stop_now = false;
 	evt->prevent_default = false;
 	evt->custom = false;
 
 	evt->type = NULL;
+	evt->target = NULL;
 
 	evt->namespace = NULL;
 
@@ -233,7 +237,8 @@ dom_exception _dom_event_stop_propagation(dom_event *evt)
  */
 dom_exception _dom_event_prevent_default(dom_event *evt)
 {
-	evt->prevent_default = true;
+	if (evt->cancelable)
+		evt->prevent_default = true;
 	return DOM_NO_ERR;
 }
 
@@ -249,12 +254,63 @@ dom_exception _dom_event_prevent_default(dom_event *evt)
 dom_exception _dom_event_init(dom_event *evt, dom_string *type, 
 		bool bubble, bool cancelable)
 {
-	evt->type = dom_string_ref(type);
+	/* Nothing changes while the event is in dispatch (DOM, initEvent) */
+	if (evt->in_dispatch)
+		return DOM_NO_ERR;
+
+	dom_string_ref(type);
+	if (evt->type != NULL)
+		dom_string_unref(evt->type);
+	evt->type = type;
 	evt->bubble = bubble;
 	evt->cancelable = cancelable;
 	evt->is_initialised = true;
+	evt->stop = false;
+	evt->stop_now = false;
+	evt->prevent_default = false;
 
 	evt->timestamp = time(NULL);
+
+	return DOM_NO_ERR;
+}
+
+dom_event_kind dom_event_get_kind(const dom_event *evt)
+{
+	return evt->kind;
+}
+
+bool dom_event_is_stopped(const dom_event *evt)
+{
+	return evt->stop || evt->stop_now;
+}
+
+bool dom_event_is_stopped_now(const dom_event *evt)
+{
+	return evt->stop_now;
+}
+
+dom_exception dom_event_dispatch_to_handler(dom_event *evt,
+		void (*handler)(dom_event *evt, void *pw), void *pw,
+		bool *success)
+{
+	if (evt->in_dispatch)
+		return DOM_DISPATCH_REQUEST_ERR;
+
+	if (evt->target != NULL) {
+		dom_node_unref(evt->target);
+		evt->target = NULL;
+	}
+	evt->in_dispatch = true;
+	evt->phase = DOM_AT_TARGET;
+
+	if (evt->stop == false && evt->stop_now == false)
+		handler(evt, pw);
+
+	evt->phase = 0;
+	evt->in_dispatch = false;
+	evt->stop = false;
+	evt->stop_now = false;
+	*success = evt->prevent_default == false;
 
 	return DOM_NO_ERR;
 }

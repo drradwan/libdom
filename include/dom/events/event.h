@@ -21,6 +21,34 @@ typedef enum {
 
 typedef struct dom_event dom_event;
 
+/** Which of the structures an event is */
+typedef enum {
+	DOM_EVENT_KIND_PLAIN = 0,
+	DOM_EVENT_KIND_UI,
+	DOM_EVENT_KIND_KEYBOARD,
+	DOM_EVENT_KIND_MOUSE,
+	DOM_EVENT_KIND_MUTATION
+} dom_event_kind;
+
+dom_event_kind dom_event_get_kind(const dom_event *evt);
+
+/** Whether stopPropagation, or stopImmediatePropagation, was called */
+bool dom_event_is_stopped(const dom_event *evt);
+bool dom_event_is_stopped_now(const dom_event *evt);
+
+/**
+ * Dispatch an event to a target that is not a node
+ *
+ * \param evt      The event
+ * \param handler  Called once, with the event at its target
+ * \param pw       Passed to handler
+ * \param success  Updated with whether the default was not prevented
+ * \return DOM_NO_ERR, or DOM_DISPATCH_REQUEST_ERR if evt is in dispatch.
+ */
+dom_exception dom_event_dispatch_to_handler(dom_event *evt,
+		void (*handler)(dom_event *evt, void *pw), void *pw,
+		bool *success);
+
 /* The ref/unref methods define */
 void _dom_event_ref(dom_event *evt);
 #define dom_event_ref(n) _dom_event_ref((dom_event *) (n))

@@ -63,6 +63,8 @@ dom_exception _dom_document_event_internal_initialise(
 			return _dom_exception_from_lwc_error(err);
 	}
 
+	dei->window = NULL;
+	dei->window_pw = NULL;
 	dei->actions = actions;
 	dei->actions_ctx = actions_ctx;
 
@@ -83,6 +85,14 @@ void _dom_document_event_internal_finalise(dom_document_event_internal *dei)
 
 /*-------------------------------------------------------------------------*/
 /* Public API */
+
+/* exported function documented in dom/events/document_event.h */
+void dom_document_set_window_handler(struct dom_document *doc,
+		dom_document_window_handler handler, void *pw)
+{
+	doc->dei.window = handler;
+	doc->dei.window_pw = pw;
+}
 
 /**
  * Create an Event object 

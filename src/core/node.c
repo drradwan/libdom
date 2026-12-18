@@ -970,12 +970,10 @@ dom_exception _dom_node_remove_child(dom_node_internal *node,
 	dom_exception err;
 	bool success = true;
 
-	/* We don't support removal of DocumentType or root Element nodes */
-	if (node->type == DOM_DOCUMENT_NODE &&
-			(old_child->type == DOM_DOCUMENT_TYPE_NODE ||
-			old_child->type == DOM_ELEMENT_NODE))
-		return DOM_NOT_SUPPORTED_ERR;
-
+	/* Removing a DocumentType or root Element from a Document is
+	 * allowed by DOM (document.open() relies on it; "remove all the
+	 * document's children").  doctype/documentElement are found by
+	 * walking the child list, so nothing caches them. */
 	/* Ensure old_child is a child of node */
 	if (old_child->parent != node)
 		return DOM_NOT_FOUND_ERR;
@@ -1521,6 +1519,10 @@ dom_exception _dom_node_set_text_content(dom_node_internal *node,
 		/* The returned node was reffed, so unref it */
 		dom_node_unref(r);
 	}
+
+	/* Nothing to say takes no text node (DOM 4.4, "string replace all") */
+	if (content == NULL || dom_string_byte_length(content) == 0)
+		return DOM_NO_ERR;
 
 	doc = node->owner;
 	assert(doc != NULL);
@@ -2486,6 +2488,7 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 	dom_document_event_internal *dei = NULL;
 	dom_event_target **targets;
 	uint32_t ntargets, ntargets_allocated, targetnr;
+	dom_document_window_handler window = NULL;
 	void *pw;
 
 	assert(et != NULL);
@@ -2498,7 +2501,8 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 		evt->in_dispatch = true;
 	}
 
-	if (evt->type == NULL || dom_string_byte_length(evt->type) == 0) {
+	if (evt->type == NULL) {
+		evt->in_dispatch = false;
 		return DOM_UNSPECIFIED_EVENT_TYPE_ERR;
 	}
 
@@ -2506,6 +2510,7 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 	if (doc == NULL) {
 		/* TODO: In the progress of parsing, many Nodes in the DTD has
 		 * no document at all, do nothing for this kind of node */
+		evt->in_dispatch = false;
 		return DOM_NO_ERR;
 	}
 
@@ -2525,6 +2530,13 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 	for (; target != NULL; target = target->parent) {
 		struct listener_entry *le = target->eti.listeners;
 		bool target_has_listener = false;
+
+		/* A node that is in the document has the window above it,
+		 * except for load (DOM 2.9, "get the parent" of a document) */
+		if (target == (dom_node_internal *) doc &&
+				_event_is_mutation(doc, evt) == false &&
+				strcmp(dom_string_data(evt->type), "load") != 0)
+			window = doc->dei.window;
 
 		if (le == NULL) {
 			/* This event target isn't listening to anything */
@@ -2558,7 +2570,10 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 		targets[ntargets++] = (dom_event_target *)dom_node_ref(target);
 	}
 
-	/* Fill the target of the event */
+	/* Fill the target of the event, which keeps it after dispatch */
+	dom_node_ref(et);
+	if (evt->target != NULL)
+		dom_node_unref(evt->target);
 	evt->target = et;
 	evt->phase = DOM_CAPTURING_PHASE;
 
@@ -2573,51 +2588,54 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 		}
 	}
 
-	/* The capture phase */
-	for (targetnr = ntargets; targetnr > 0; --targetnr) {
+	/* Down the path to the target, for the capture listeners, and up
+	 * again for the others (DOM 2.9, "dispatch"). The target is at
+	 * DOM_AT_TARGET both times. A handler can end it by stopPropagation
+	 * or stopImmediatePropagation; the default action still follows. */
+	if (window != NULL && evt->stop == false && evt->stop_now == false) {
+		evt->current = NULL;
+		window(evt, true, doc->dei.window_pw);
+	}
+
+	for (targetnr = ntargets; targetnr > 0 && evt->stop == false &&
+			evt->stop_now == false; --targetnr) {
 		dom_node_internal *node =
 			(dom_node_internal *) targets[targetnr - 1];
 
+		evt->phase = targets[targetnr - 1] == et ?
+				DOM_AT_TARGET : DOM_CAPTURING_PHASE;
 		err = _dom_event_target_dispatch(targets[targetnr - 1],
 				&node->eti, evt, DOM_CAPTURING_PHASE, success);
 		if (err != DOM_NO_ERR) {
 			ret = err;
 			goto cleanup;
 		}
-		/* If the stopImmediatePropagation or stopPropagation is
-		 * called, we should break */
-		if (evt->stop_now == true || evt->stop == true)
-			goto cleanup;
 	}
 
-	/* Target phase */
-	evt->phase = DOM_AT_TARGET;
-	evt->current = et;
-	err = _dom_event_target_dispatch(et, &((dom_node_internal *) et)->eti,
-			evt, DOM_AT_TARGET, success);
-	if (err != DOM_NO_ERR) {
-		ret = err;
-		goto cleanup;
-	}
-	if (evt->stop_now == true || evt->stop == true)
-		goto cleanup;
-
-	/* Bubbling phase */
-	evt->phase = DOM_BUBBLING_PHASE;
-
-	for (targetnr = 0; targetnr < ntargets; ++targetnr) {
+	for (targetnr = 0; targetnr < ntargets && evt->stop == false &&
+			evt->stop_now == false; ++targetnr) {
 		dom_node_internal *node =
 			(dom_node_internal *) targets[targetnr];
+
+		if (targets[targetnr] != et && evt->bubble == false)
+			break;
+
+		evt->phase = targets[targetnr] == et ?
+				DOM_AT_TARGET : DOM_BUBBLING_PHASE;
 		err = _dom_event_target_dispatch(targets[targetnr],
 				&node->eti, evt, DOM_BUBBLING_PHASE, success);
 		if (err != DOM_NO_ERR) {
 			ret = err;
 			goto cleanup;
 		}
-		/* If the stopImmediatePropagation or stopPropagation is
-		 * called, we should break */
-		if (evt->stop_now == true || evt->stop == true)
-			goto cleanup;
+	}
+
+	/* As it was when the path was made, unless the document was closed */
+	if (window != NULL && doc->dei.window == window && evt->bubble &&
+			evt->stop == false && evt->stop_now == false) {
+		evt->phase = DOM_BUBBLING_PHASE;
+		evt->current = NULL;
+		window(evt, false, doc->dei.window_pw);
 	}
 
 	if (dei->actions == NULL)
@@ -2635,6 +2653,13 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 	}
 
 cleanup:
+	/* Clear dispatch flag so the event can be re-dispatched (DOM spec) */
+	evt->phase = 0;
+	evt->current = NULL;
+	evt->in_dispatch = false;
+	evt->stop = false;
+	evt->stop_now = false;
+
 	if (_event_is_mutation(doc, evt)) {
 		doc->dispatching_mutation--;
 	}

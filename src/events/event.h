@@ -45,6 +45,8 @@ struct dom_event {
 
 	uint32_t refcnt;	/**< The reference count of this object */
 
+	dom_event_kind kind;	/**< Which structure this is */
+
 	const struct dom_event_private_vtable *vtable;
 			/**< The private virtual function table of Event */
 	bool in_dispatch;	/**< Whether this event is in dispatch */

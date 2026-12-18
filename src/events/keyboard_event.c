@@ -22,13 +22,19 @@ static const struct dom_event_private_vtable _event_vtable = {
 /* Constructor */
 dom_exception _dom_keyboard_event_create(struct dom_keyboard_event **evt)
 {
+	dom_exception err;
+
 	*evt = calloc(1, sizeof(dom_keyboard_event));
 	if (*evt == NULL) 
 		return DOM_NO_MEM_ERR;
 	
 	((struct dom_event *) *evt)->vtable = &_event_vtable;
 
-	return _dom_keyboard_event_initialise(*evt);
+	err = _dom_keyboard_event_initialise(*evt);
+	if (err == DOM_NO_ERR)
+		((struct dom_event *) *evt)->kind = DOM_EVENT_KIND_KEYBOARD;
+
+	return err;
 }
 
 /* Destructor */
@@ -275,10 +281,10 @@ static void _dom_keyboard_event_init_helper(
 		evt->modifier_state |= DOM_MOD_CTRL;
 	}
 	if (shift_key) {
-		evt->modifier_state |= DOM_MOD_CTRL;
+		evt->modifier_state |= DOM_MOD_SHIFT;
 	}
 	if (alt_key) {
-		evt->modifier_state |= DOM_MOD_SHIFT;
+		evt->modifier_state |= DOM_MOD_ALT;
 	}
 	if (meta_key) {
 		evt->modifier_state |= DOM_MOD_META;
@@ -459,3 +465,17 @@ dom_exception _dom_parse_modifier_list(dom_string *modifier_list,
 	return DOM_NO_ERR;
 }
 
+/**
+ * Get whether the key is being held down
+ *
+ * \param evt     The Event object
+ * \param repeat  Updated with the answer
+ * \return DOM_NO_ERR on success, appropriate dom_exception on failure.
+ */
+dom_exception dom_keyboard_event_get_repeat(dom_keyboard_event *evt,
+		bool *repeat)
+{
+	*repeat = evt->repeat;
+
+	return DOM_NO_ERR;
+}

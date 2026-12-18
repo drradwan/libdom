@@ -18,13 +18,19 @@ static const struct dom_event_private_vtable _event_vtable = {
 /* Constructor */
 dom_exception _dom_mutation_event_create(struct dom_mutation_event **evt)
 {
+	dom_exception err;
+
 	*evt = malloc(sizeof(dom_mutation_event));
 	if (*evt == NULL) 
 		return DOM_NO_MEM_ERR;
 	
 	((struct dom_event *) *evt)->vtable = &_event_vtable;
 
-	return _dom_mutation_event_initialise(*evt);
+	err = _dom_mutation_event_initialise(*evt);
+	if (err == DOM_NO_ERR)
+		((struct dom_event *) *evt)->kind = DOM_EVENT_KIND_MUTATION;
+
+	return err;
 }
 
 /* Destructor */

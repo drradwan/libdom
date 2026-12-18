@@ -113,6 +113,9 @@ dom_exception dom_html_input_element_get_use_map(
 dom_exception dom_html_input_element_set_use_map(
 	dom_html_input_element *input, dom_string *use_map);
 
+/** Forget the state that script or the user set: the defaults show again */
+void dom_html_input_element_reset(dom_html_input_element *ele);
+
 dom_exception dom_html_input_element_get_value(
 	dom_html_input_element *input, dom_string **value);
 

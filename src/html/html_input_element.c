@@ -67,6 +67,8 @@ dom_exception _dom_html_input_element_initialise(
 	ele->default_value_set = false;
 	ele->checked = false;
 	ele->checked_set = false;
+	ele->value = NULL;
+	ele->value_set = false;
 
 	return _dom_html_element_initialise(params, &ele->base);
 }
@@ -81,6 +83,10 @@ void _dom_html_input_element_finalise(struct dom_html_input_element *ele)
 	if (ele->default_value != NULL) {
 		dom_string_unref(ele->default_value);
 		ele->default_value = NULL;
+	}
+	if (ele->value != NULL) {
+		dom_string_unref(ele->value);
+		ele->value = NULL;
 	}
 
 	_dom_html_element_finalise(&ele->base);
@@ -185,8 +191,13 @@ dom_exception dom_html_input_element_get_checked(dom_html_input_element *ele,
 dom_exception dom_html_input_element_set_checked(dom_html_input_element *ele,
 		bool checked)
 {
-	return dom_html_element_set_bool_property(&ele->base, "checked",
-			SLEN("checked"), checked);
+	/* The attribute holds the default. Once script or the user has set
+	 * the state, the attribute no longer changes it (HTML 4.10.5,
+	 * "dirty checkedness flag"). */
+	ele->checked = checked;
+	ele->checked_set = true;
+
+	return DOM_NO_ERR;
 }
 
 /**
@@ -199,12 +210,11 @@ dom_exception dom_html_input_element_set_checked(dom_html_input_element *ele,
 dom_exception dom_html_input_element_get_default_value(
 	dom_html_input_element *ele, dom_string **default_value)
 {
-	*default_value = ele->default_value;
+	dom_html_document *html = (dom_html_document *)
+			(((dom_node_internal *) ele)->owner);
 
-	if (*default_value != NULL)
-		dom_string_ref(*default_value);
-
-	return DOM_NO_ERR;
+	return dom_element_get_attribute(ele, html->memoised[hds_value],
+			default_value);
 }
 
 /**
@@ -217,16 +227,11 @@ dom_exception dom_html_input_element_get_default_value(
 dom_exception dom_html_input_element_set_default_value(
 	dom_html_input_element *ele, dom_string *default_value)
 {
-	if (ele->default_value != NULL)
-		dom_string_unref(ele->default_value);
+	dom_html_document *html = (dom_html_document *)
+			(((dom_node_internal *) ele)->owner);
 
-	ele->default_value = default_value;
-	ele->default_value_set = true;
-
-	if (ele->default_value != NULL)
-		dom_string_ref(ele->default_value);
-
-	return DOM_NO_ERR;
+	return dom_element_set_attribute(ele, html->memoised[hds_value],
+			default_value);
 }
 
 /**
@@ -239,9 +244,8 @@ dom_exception dom_html_input_element_set_default_value(
 dom_exception dom_html_input_element_get_default_checked(
 	dom_html_input_element *ele, bool *default_checked)
 {
-	*default_checked = ele->default_checked;
-
-	return DOM_NO_ERR;
+	return dom_html_element_get_bool_property(&ele->base, "checked",
+			SLEN("checked"), default_checked);
 }
 
 /**
@@ -254,10 +258,8 @@ dom_exception dom_html_input_element_get_default_checked(
 dom_exception dom_html_input_element_set_default_checked(
 	dom_html_input_element *ele, bool default_checked)
 {
-	ele->default_checked = default_checked;
-	ele->default_checked_set = true;
-
-	return DOM_NO_ERR;
+	return dom_html_element_set_bool_property(&ele->base, "checked",
+			SLEN("checked"), default_checked);
 }
 
 /*------------------------------------------------------------------------*/
@@ -346,6 +348,8 @@ dom_exception _dom_html_input_element_copy_internal(
 	new->default_value_set = old->default_value_set;
 	new->checked = old->checked;
 	new->checked_set = old->checked_set;
+	new->value = old->value == NULL ? NULL : dom_string_ref(old->value);
+	new->value_set = old->value_set;
 
 	return DOM_NO_ERR;
 }
@@ -398,7 +402,41 @@ SIMPLE_GET_SET(name);
 SIMPLE_GET_SET(src);
 SIMPLE_GET(type);
 SIMPLE_GET_SET(use_map);
-SIMPLE_GET_SET(value);
+
+/* The attribute holds the default value. Once script or the user has set the
+ * value it no longer follows the attribute (HTML 4.10.5, "dirty value
+ * flag"). */
+dom_exception dom_html_input_element_get_value(dom_html_input_element *ele,
+		dom_string **value)
+{
+	if (ele->value_set == false)
+		return dom_html_input_element_get_default_value(ele, value);
+
+	*value = ele->value != NULL ? dom_string_ref(ele->value) : NULL;
+	return DOM_NO_ERR;
+}
+
+dom_exception dom_html_input_element_set_value(dom_html_input_element *ele,
+		dom_string *value)
+{
+	if (value != NULL)
+		dom_string_ref(value);
+	if (ele->value != NULL)
+		dom_string_unref(ele->value);
+	ele->value = value;
+	ele->value_set = true;
+
+	return DOM_NO_ERR;
+}
+
+void dom_html_input_element_reset(dom_html_input_element *ele)
+{
+	if (ele->value != NULL)
+		dom_string_unref(ele->value);
+	ele->value = NULL;
+	ele->value_set = false;
+	ele->checked_set = false;
+}
 
 dom_exception dom_html_input_element_get_size(
 	dom_html_input_element *input, dom_ulong *size)

@@ -171,22 +171,7 @@ dom_exception dom_html_text_area_element_set_read_only(dom_html_text_area_elemen
 dom_exception dom_html_text_area_element_get_default_value(
 	dom_html_text_area_element *ele, dom_string **default_value)
 {
-	dom_exception err;
-
-	if (ele->default_value_set == false) {
-		err = dom_node_get_text_content((dom_node *)ele,
-						&ele->default_value);
-		if (err == DOM_NO_ERR) {
-			ele->default_value_set = true;
-		}
-	}
-
-	*default_value = ele->default_value;
-
-	if (*default_value != NULL)
-		dom_string_ref(*default_value);
-
-	return DOM_NO_ERR;
+	return dom_node_get_text_content((dom_node *)ele, default_value);
 }
 
 /**
@@ -199,16 +184,7 @@ dom_exception dom_html_text_area_element_get_default_value(
 dom_exception dom_html_text_area_element_set_default_value(
 	dom_html_text_area_element *ele, dom_string *default_value)
 {
-	if (ele->default_value != NULL)
-		dom_string_unref(ele->default_value);
-
-	ele->default_value = default_value;
-	ele->default_value_set = true;
-
-	if (ele->default_value != NULL)
-		dom_string_ref(ele->default_value);
-
-	return DOM_NO_ERR;
+	return dom_node_set_text_content((dom_node *)ele, default_value);
 }
 
 /**
@@ -221,20 +197,9 @@ dom_exception dom_html_text_area_element_set_default_value(
 dom_exception dom_html_text_area_element_get_value(
 	dom_html_text_area_element *ele, dom_string **value)
 {
-	dom_exception err;
 
-	if (ele->value_set == false) {
-		err = dom_node_get_text_content((dom_node *)ele,
-						&ele->value);
-		if (err == DOM_NO_ERR) {
-			ele->default_value_set = true;
-			if (ele->default_value_set == false) {
-				ele->default_value_set = true;
-				ele->default_value = ele->value;
-				dom_string_ref(ele->default_value);
-			}
-		}
-	}
+	if (ele->value_set == false)
+		return dom_html_text_area_element_get_default_value(ele, value);
 
 	*value = ele->value;
 
@@ -254,16 +219,6 @@ dom_exception dom_html_text_area_element_get_value(
 dom_exception dom_html_text_area_element_set_value(
 	dom_html_text_area_element *ele, dom_string *value)
 {
-	dom_exception err;
-
-	if (ele->default_value_set == false) {
-		err = dom_node_get_text_content((dom_node *)ele,
-						&ele->default_value);
-		if (err == DOM_NO_ERR) {
-			ele->default_value_set = true;
-		}
-	}
-
 	if (ele->value != NULL)
 		dom_string_unref(ele->value);
 
@@ -273,7 +228,8 @@ dom_exception dom_html_text_area_element_set_value(
 	if (ele->value != NULL)
 		dom_string_ref(ele->value);
 
-	return dom_node_set_text_content((dom_node *)ele, ele->value);
+	/* The text in the element stays what it was: the default */
+	return DOM_NO_ERR;
 }
 
 /*------------------------------------------------------------------------*/

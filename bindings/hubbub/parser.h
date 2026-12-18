@@ -70,9 +70,29 @@ dom_hubbub_error dom_hubbub_parser_create(dom_hubbub_parser_params *params,
 		dom_hubbub_parser **parser,
 		dom_document **document);
 
-/* Create a Hubbub parser instance for a document fragment */
+/* Re-point a parser at an existing document
+ *
+ * The parser builds into \p document from now on; the document it
+ * created at creation is left to the caller's reference (drop it with
+ * dom_node_unref).  Used by document.open(), which parses into the
+ * same Document object.
+ *
+ * \param parser   Parser instance
+ * \param document Document to build within
+ * \return Error code
+ */
+dom_hubbub_error dom_hubbub_parser_retarget(dom_hubbub_parser *parser,
+		dom_document *document);
+
+/* Create a Hubbub parser instance for a document fragment
+ *
+ * \param context  The element the fragment is for, e.g. the one whose innerHTML
+ *                 is set: the nodes are then children of \p fragment. Without
+ *                 it (NULL) a whole document is parsed into \p fragment.
+ */
 dom_hubbub_error dom_hubbub_fragment_parser_create(dom_hubbub_parser_params *params,
 		dom_document *document,
+		dom_element *context,
 		dom_hubbub_parser **parser,
 		dom_document_fragment **fragment);
 

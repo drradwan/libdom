@@ -1087,48 +1087,51 @@ dom_exception _dom_document_adopt_node(dom_document *doc,
 		dom_node *node, dom_node **result)
 {
 	dom_node_internal *n = (dom_node_internal *) node;
+	dom_document *old = n->owner;
 	dom_exception err;
-	dom_node_internal *parent;
 	dom_node_internal *tmp;
-	
+
 	*result = NULL;
 
-	if (n->type == DOM_DOCUMENT_NODE ||
-			n->type == DOM_DOCUMENT_TYPE_NODE) {
-		return DOM_NOT_SUPPORTED_ERR;		
-	}
-
-	if (n->type == DOM_ENTITY_NODE ||
-			n->type == DOM_NOTATION_NODE ||
-			n->type == DOM_PROCESSING_INSTRUCTION_NODE ||
-			n->type == DOM_TEXT_NODE ||
-			n->type == DOM_CDATA_SECTION_NODE ||
-			n->type == DOM_COMMENT_NODE) {
-		*result = NULL;
-		return DOM_NO_ERR;
-	}
-
-	/* Support XML when necessary */
-	if (n->type == DOM_ENTITY_REFERENCE_NODE) {
+	if (n->type == DOM_DOCUMENT_NODE) {
 		return DOM_NOT_SUPPORTED_ERR;
 	}
 
-	err = dom_document_dup_node(doc, node, true, result, DOM_NODE_ADOPTED);
-	if (err != DOM_NO_ERR) {
-		*result = NULL;
-		return err;
+	if (n->parent != NULL) {
+		err = dom_node_remove_child(n->parent, node, (void *) &tmp);
+		if (err != DOM_NO_ERR)
+			return err;
+		dom_node_unref(tmp);
 	}
 
-	parent = n->parent;
-	if (parent != NULL) {
-		err = dom_node_remove_child(parent, node, (void *) &tmp);
-		if (err != DOM_NO_ERR) {
-			dom_node_unref(*result);
-			*result = NULL;
-			return err;
+	dom_node_ref(node);
+	*result = node;
+
+	if (old == doc)
+		return DOM_NO_ERR;
+
+	/* Without a parent it is in the pending list of its document */
+	if (old != NULL)
+		dom_node_remove_pending(n);
+	for (tmp = n; tmp != NULL; ) {
+		tmp->owner = doc;
+		if (tmp->type == DOM_ELEMENT_NODE)
+			_dom_element_attributes_set_owner(
+					(dom_element *) tmp, doc);
+
+		if (tmp->first_child != NULL) {
+			tmp = tmp->first_child;
+			continue;
 		}
-                dom_node_unref(tmp);
+		while (tmp != n && tmp->next == NULL)
+			tmp = tmp->parent;
+		tmp = tmp == n ? NULL : tmp->next;
 	}
+	dom_node_mark_pending(n);
+
+	/* This may have been all that kept a closed document */
+	if (old != NULL)
+		_dom_document_try_destroy(old);
 
 	return DOM_NO_ERR;
 }

@@ -143,6 +143,8 @@ dom_exception _dom_html_script_element_copy_internal(
 		return err;
 	}
 
+	new->flags = old->flags;
+
 	return DOM_NO_ERR;
 }
 

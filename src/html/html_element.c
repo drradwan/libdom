@@ -16,6 +16,7 @@
 #include "core/node.h"
 #include "core/attr.h"
 #include "core/document.h"
+#include <dom/dom.h>
 #include "utils/utils.h"
 
 const struct dom_html_element_vtable _dom_html_element_vtable = {
@@ -174,6 +175,21 @@ SIMPLE_GET_SET(lang,lang)
 SIMPLE_GET_SET(dir,dir)
 SIMPLE_GET_SET(class_name,class)
 
+/** The name to look an attribute up by: lower case for an HTML element */
+static dom_exception attribute_name(struct dom_element *element,
+		dom_string *name, dom_string **result)
+{
+	dom_string *namespace = element->base.namespace;
+
+	if (namespace != NULL && dom_string_isequal(namespace,
+			dom_namespaces[DOM_NAMESPACE_HTML]) == false) {
+		*result = dom_string_ref(name);
+		return DOM_NO_ERR;
+	}
+
+	return dom_string_tolower(name, true, result);
+}
+
 dom_exception _dom_html_element_get_attribute(
 		struct dom_element *element,
 		dom_string *name, dom_string **value)
@@ -181,7 +197,7 @@ dom_exception _dom_html_element_get_attribute(
 	dom_exception exc;
 	dom_string *lower_case_name;
 
-	exc = dom_string_tolower(name, true, &lower_case_name);
+	exc = attribute_name(element, name, &lower_case_name);
 	if (exc != DOM_NO_ERR) {
 		return exc;
 	}
@@ -199,7 +215,7 @@ dom_exception _dom_html_element_set_attribute(
 	dom_exception exc;
 	dom_string *lower_case_name;
 
-	exc = dom_string_tolower(name, true, &lower_case_name);
+	exc = attribute_name(element, name, &lower_case_name);
 	if (exc != DOM_NO_ERR) {
 		return exc;
 	}
@@ -217,7 +233,7 @@ dom_exception _dom_html_element_remove_attribute(
 	dom_exception exc;
 	dom_string *lower_case_name;
 
-	exc = dom_string_tolower(name, true, &lower_case_name);
+	exc = attribute_name(element, name, &lower_case_name);
 	if (exc != DOM_NO_ERR) {
 		return exc;
 	}
@@ -235,7 +251,7 @@ dom_exception _dom_html_element_has_attribute(
 	dom_exception exc;
 	dom_string *lower_case_name;
 
-	exc = dom_string_tolower(name, true, &lower_case_name);
+	exc = attribute_name(element, name, &lower_case_name);
 	if (exc != DOM_NO_ERR) {
 		return exc;
 	}

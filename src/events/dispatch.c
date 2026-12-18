@@ -208,6 +208,10 @@ dom_exception __dom_dispatch_subtree_modified_event(dom_document *doc,
 	dom_string *type = NULL;
 	dom_exception err;
 
+	/* The text of a node without a parent changed: no subtree did */
+	if (et == NULL)
+		return DOM_NO_ERR;
+
 	err = _dom_mutation_event_create(&evt);
 	if (err != DOM_NO_ERR)
 		return err;

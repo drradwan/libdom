@@ -107,7 +107,7 @@ bool _dom_validate_name(dom_string *name)
 	if (name == NULL)
 		return false;
 
-	slen = dom_string_length(name);
+	slen = dom_string_byte_length(name);
 	if (slen == 0)
 		return false;
 
@@ -158,7 +158,7 @@ bool _dom_validate_ncname(dom_string *name)
 	if (name == NULL)
 		return false;
 
-	slen = dom_string_length(name);
+	slen = dom_string_byte_length(name);
 	if (slen == 0)
 		return false;
 

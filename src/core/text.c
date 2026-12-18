@@ -195,7 +195,7 @@ dom_exception _dom_text_split_text(dom_text *text,
 		return err;
 	}
 
-	if (offset >= len) {
+	if (offset > len) {
 		return DOM_INDEX_SIZE_ERR;
 	}
 
@@ -222,6 +222,18 @@ dom_exception _dom_text_split_text(dom_text *text,
 	if (err != DOM_NO_ERR) {
 		dom_node_unref(res);
 		return err;
+	}
+
+	if (t->parent != NULL) {
+		dom_node_internal *inserted;
+
+		err = dom_node_insert_before(t->parent, res, t->next,
+				(void *) &inserted);
+		if (err != DOM_NO_ERR) {
+			dom_node_unref(res);
+			return err;
+		}
+		dom_node_unref(inserted);
 	}
 
 	*result = res;

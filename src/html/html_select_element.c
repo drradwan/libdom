@@ -197,11 +197,78 @@ dom_exception dom_html_select_element_get_type(
 }
 
 /**
- * Get the ordinal index of the selected option
+ * Select one option and no other
  *
- * \param ele    The element object
- * \param index  The returned index
- * \return DOM_NO_ERR on success.
+ * \param index  Which one; none if it is out of range
+ * \param value  If not NULL, the first with this value instead
+ */
+static dom_exception select_only(dom_html_select_element *ele, int32_t index,
+		dom_string *value)
+{
+	dom_html_options_collection *col;
+	dom_exception err;
+	uint32_t len = 0, i;
+	bool found = false;
+
+	err = _dom_html_select_element_make_collection(ele, &col);
+	if (err != DOM_NO_ERR)
+		return err;
+
+	err = dom_html_options_collection_get_length(col, &len);
+	for (i = 0; i < len && err == DOM_NO_ERR; i++) {
+		dom_html_option_element *option;
+		bool want = (int32_t) i == index, selected = false;
+
+		err = dom_html_options_collection_item(col, i,
+				(dom_node **) &option);
+		if (err != DOM_NO_ERR)
+			break;
+		if (value != NULL) {
+			dom_string *has = NULL;
+
+			dom_html_option_element_get_value(option, &has);
+			want = !found && has != NULL &&
+					dom_string_isequal(has, value);
+			found = found || want;
+			if (has != NULL)
+				dom_string_unref(has);
+		}
+		dom_html_option_element_get_selected(option, &selected);
+		if (selected != want)
+			err = dom_html_option_element_set_selected(option,
+					want);
+		dom_node_unref(option);
+	}
+	dom_html_options_collection_unref(col);
+
+	return err;
+}
+
+/** Whether a select shows one of its options at a time */
+static bool is_menu(dom_html_select_element *ele)
+{
+	bool multiple = false;
+	dom_string *name, *size = NULL;
+	bool menu = true;
+
+	dom_html_select_element_get_multiple(ele, &multiple);
+	if (multiple)
+		return false;
+
+	if (dom_string_create_interned((const uint8_t *) "size", SLEN("size"),
+			&name) == DOM_NO_ERR) {
+		dom_element_get_attribute(ele, name, &size);
+		dom_string_unref(name);
+	}
+	if (size != NULL) {
+		menu = atoi(dom_string_data(size)) <= 1;
+		dom_string_unref(size);
+	}
+	return menu;
+}
+
+/**
+ * Get the selectedIndex property
  */
 dom_exception dom_html_select_element_get_selected_index(
 		dom_html_select_element *ele, int32_t *index)
@@ -211,6 +278,8 @@ dom_exception dom_html_select_element_get_selected_index(
 	dom_node *option;
 	bool selected;
 	dom_html_options_collection *col;
+	int32_t first = -1;
+	bool disabled;
 
 	err = _dom_html_select_element_make_collection(ele, &col);
 	if (err != DOM_NO_ERR) {
@@ -234,6 +303,11 @@ dom_exception dom_html_select_element_get_selected_index(
 		err = dom_html_option_element_get_selected(
 				(dom_html_option_element *) option, &selected);
 
+		if (first == -1 && dom_html_option_element_get_disabled(
+				(dom_html_option_element *) option,
+				&disabled) == DOM_NO_ERR && disabled == false)
+			first = idx;
+
 		dom_node_unref(option);
 
 		if (err != DOM_NO_ERR) {
@@ -248,7 +322,9 @@ dom_exception dom_html_select_element_get_selected_index(
 		}
 	}
 
-	*index = -1;
+	/* A drop-down menu shows its first option when none is selected (HTML
+	 * 4.10.7, "ask for a reset") */
+	*index = is_menu(ele) ? first : -1;
 
 	dom_html_options_collection_unref(col);
 	return DOM_NO_ERR;
@@ -264,33 +340,7 @@ dom_exception dom_html_select_element_get_selected_index(
 dom_exception dom_html_select_element_set_selected_index(
 		dom_html_select_element *ele, int32_t index)
 {
-	dom_exception err;
-	dom_node *option;
-	dom_html_options_collection *col;
-
-	err = _dom_html_select_element_make_collection(ele, &col);
-	if (err != DOM_NO_ERR) {
-		return err;
-	}
-
-	err = dom_html_options_collection_item(col,
-			index, &option);
-	if (err != DOM_NO_ERR) {
-		dom_html_options_collection_unref(col);
-		return err;
-	}
-
-	err = dom_html_option_element_set_selected(
-			(dom_html_option_element *) option, true);
-
-	dom_node_unref(option);
-
-	dom_html_options_collection_unref(col);
-	if (err != DOM_NO_ERR) {
-		return err;
-	}
-
-	return DOM_NO_ERR;
+	return select_only(ele, index, NULL);
 }
 
 /**
@@ -303,54 +353,30 @@ dom_exception dom_html_select_element_set_selected_index(
 dom_exception dom_html_select_element_get_value(
 		dom_html_select_element *ele, dom_string **value)
 {
-	dom_exception err;
-	uint32_t idx, len;
-	dom_node *option;
-	bool selected;
 	dom_html_options_collection *col;
+	dom_node *option;
+	dom_exception err;
+	int32_t index;
+
+	*value = NULL;
+
+	err = dom_html_select_element_get_selected_index(ele, &index);
+	if (err != DOM_NO_ERR || index < 0)
+		return err;
 
 	err = _dom_html_select_element_make_collection(ele, &col);
 	if (err != DOM_NO_ERR)
 		return err;
 
-	err = dom_html_select_element_get_length(ele, &len);
-	if (err != DOM_NO_ERR) {
-		dom_html_options_collection_unref(col);
-		return err;
+	err = dom_html_options_collection_item(col, index, &option);
+	if (err == DOM_NO_ERR) {
+		err = dom_html_option_element_get_value(
+				(dom_html_option_element *) option, value);
+		dom_node_unref(option);
 	}
-
-	for (idx = 0; idx < len; idx++) {
-		err = dom_html_options_collection_item(col,
-				idx, &option);
-		if (err != DOM_NO_ERR) {
-			dom_html_options_collection_unref(col);
-			return err;
-		}
-
-		err = dom_html_option_element_get_selected(
-				(dom_html_option_element *) option, &selected);
-		if (err != DOM_NO_ERR) {
-			dom_html_options_collection_unref(col);
-			dom_node_unref(option);
-			return err;
-		}
-
-		if (selected) {
-			err = dom_html_option_element_get_value(
-					(dom_html_option_element *) option,
-					value);
-
-			dom_html_options_collection_unref(col);
-			dom_node_unref(option);
-
-			return err;
-		}
-	}
-
-	*value = NULL;
 	dom_html_options_collection_unref(col);
 
-	return DOM_NO_ERR;
+	return err;
 }
 
 /**
@@ -363,54 +389,7 @@ dom_exception dom_html_select_element_get_value(
 dom_exception dom_html_select_element_set_value(
 		dom_html_select_element *ele, dom_string *value)
 {
-	dom_exception err;
-	uint32_t idx, len;
-	dom_node *option;
-	bool selected;
-	dom_html_options_collection *col;
-
-	err = _dom_html_select_element_make_collection(ele, &col);
-	if (err != DOM_NO_ERR)
-		return err;
-
-	err = dom_html_select_element_get_length(ele, &len);
-	if (err != DOM_NO_ERR) {
-		dom_html_options_collection_unref(col);
-		return err;
-	}
-
-	for (idx = 0; idx < len; idx++) {
-		err = dom_html_options_collection_item(col,
-				idx, &option);
-		if (err != DOM_NO_ERR) {
-			dom_html_options_collection_unref(col);
-			return err;
-		}
-
-		err = dom_html_option_element_get_selected(
-				(dom_html_option_element *) option, &selected);
-		if (err != DOM_NO_ERR) {
-			dom_html_options_collection_unref(col);
-			dom_node_unref(option);
-			return err;
-		}
-
-		if (selected) {
-			err = dom_html_option_element_set_value(
-					(dom_html_option_element *) option,
-					value);
-
-			dom_html_options_collection_unref(col);
-			dom_node_unref(option);
-
-			return err;
-		}
-	}
-
-	dom_html_options_collection_unref(col);
-
-	return DOM_NO_ERR;
-
+	return select_only(ele, -1, value);
 }
 
 /**

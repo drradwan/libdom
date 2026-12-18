@@ -48,6 +48,7 @@ DIR_SOURCES := \
 	html_map_element.c \
 	html_script_element.c \
 	html_tablecaption_element.c \
+	html_template_element.c \
 	html_tablecell_element.c \
 	html_tablecol_element.c \
 	html_tablesection_element.c \

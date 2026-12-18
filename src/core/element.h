@@ -41,6 +41,8 @@ struct dom_element {
 	uint32_t n_classes;
 };
 
+void _dom_element_attributes_set_owner(struct dom_element *element,
+		struct dom_document *doc);
 dom_exception _dom_element_create(struct dom_document *doc,
 		dom_string *name, dom_string *namespace,
 		dom_string *prefix, struct dom_element **result);

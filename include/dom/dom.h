@@ -47,6 +47,7 @@
 #include <dom/html/html_head_element.h>
 #include <dom/html/html_link_element.h>
 #include <dom/html/html_title_element.h>
+#include <dom/html/html_template_element.h>
 #include <dom/html/html_body_element.h>
 #include <dom/html/html_meta_element.h>
 #include <dom/html/html_form_element.h>

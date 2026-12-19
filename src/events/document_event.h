@@ -42,6 +42,9 @@ struct dom_document_event_internal {
 	dom_document_window_handler window;
 			/**< What stands above the document in an event's path */
 	void *window_pw;	/**< Client data for window */
+	dom_document_mutation_interest interest;
+			/**< Which mutation events are wanted; NULL: all */
+	void *interest_pw;	/**< Client data for interest */
 	struct lwc_string_s *event_types[DOM_EVENT_COUNT];
 			/**< Events type names */
 };

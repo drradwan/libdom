@@ -99,6 +99,35 @@ typedef void (*dom_document_window_handler)(struct dom_event *evt,
 void dom_document_set_window_handler(struct dom_document *doc,
 		dom_document_window_handler handler, void *pw);
 
+/** The mutation events */
+typedef enum {
+	DOM_MUTATION_OF_CHILD,		/**< DOMNodeInserted, DOMNodeRemoved */
+	DOM_MUTATION_OF_ANCESTOR,	/**< ...IntoDocument, ...FromDocument */
+	DOM_MUTATION_OF_ATTRIBUTE,	/**< DOMAttrModified */
+	DOM_MUTATION_OF_TEXT,		/**< DOMCharacterDataModified */
+	DOM_MUTATION_OF_SUBTREE		/**< DOMSubtreeModified */
+} dom_mutation_what;
+
+/**
+ * Says whether the default actions of a document want a mutation event
+ *
+ * \param what    Which event
+ * \param target  The node it would be dispatched to
+ * \param pw      Client data
+ */
+typedef bool (*dom_document_mutation_interest)(dom_mutation_what what,
+		struct dom_node *target, void *pw);
+
+/**
+ * Have mutation events made only if they are wanted
+ *
+ * They are many: several for each node and attribute that is parsed. With an
+ * interest set, one is only made if that wants it, or if there are listeners
+ * for mutation events anywhere.
+ */
+void dom_document_set_mutation_interest(struct dom_document *doc,
+		dom_document_mutation_interest interest, void *pw);
+
 dom_exception _dom_document_event_create_event(dom_document_event *de,
 		dom_string *type, struct dom_event **evt);
 #define dom_document_event_create_event(d, t, e) \

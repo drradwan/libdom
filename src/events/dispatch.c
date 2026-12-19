@@ -9,9 +9,20 @@
 
 #include "core/document.h"
 #include "events/dispatch.h"
+#include "events/event_target.h"
 #include "events/mutation_event.h"
 
 #include "utils/utils.h"
+
+/** Whether anything would come of a mutation event */
+static bool _is_wanted(dom_document *doc, dom_mutation_what what,
+		dom_event_target *target)
+{
+	return doc->dei.interest == NULL ||
+			_dom_event_target_mutation_listeners() != 0 ||
+			doc->dei.interest(what, (struct dom_node *) target,
+					doc->dei.interest_pw);
+}
 
 /**
  * Dispatch a DOMNodeInserted/DOMNodeRemoved event
@@ -31,6 +42,10 @@ dom_exception __dom_dispatch_node_change_event(dom_document *doc,
 	dom_string *type = NULL;
 	dom_exception err;
 
+	if (_is_wanted(doc, DOM_MUTATION_OF_CHILD, et) == false) {
+		*success = true;
+		return DOM_NO_ERR;
+	}
 	err = _dom_mutation_event_create(&evt);
 	if (err != DOM_NO_ERR)
 		return err;
@@ -77,6 +92,10 @@ dom_exception __dom_dispatch_node_change_document_event(dom_document *doc,
 	dom_string *type = NULL;
 	dom_exception err;
 
+	if (_is_wanted(doc, DOM_MUTATION_OF_ANCESTOR, et) == false) {
+		*success = true;
+		return DOM_NO_ERR;
+	}
 	err = _dom_mutation_event_create(&evt);
 	if (err != DOM_NO_ERR)
 		return err;
@@ -128,6 +147,10 @@ dom_exception __dom_dispatch_attr_modified_event(dom_document *doc,
 	dom_string *type = NULL;
 	dom_exception err;
 
+	if (_is_wanted(doc, DOM_MUTATION_OF_ATTRIBUTE, et) == false) {
+		*success = true;
+		return DOM_NO_ERR;
+	}
 	err = _dom_mutation_event_create(&evt);
 	if (err != DOM_NO_ERR)
 		return err;
@@ -172,6 +195,10 @@ dom_exception __dom_dispatch_characterdata_modified_event(
 	dom_string *type = NULL;
 	dom_exception err;
 
+	if (_is_wanted(doc, DOM_MUTATION_OF_TEXT, et) == false) {
+		*success = true;
+		return DOM_NO_ERR;
+	}
 	err = _dom_mutation_event_create(&evt);
 	if (err != DOM_NO_ERR)
 		return err;
@@ -212,6 +239,10 @@ dom_exception __dom_dispatch_subtree_modified_event(dom_document *doc,
 	if (et == NULL)
 		return DOM_NO_ERR;
 
+	if (_is_wanted(doc, DOM_MUTATION_OF_SUBTREE, et) == false) {
+		*success = true;
+		return DOM_NO_ERR;
+	}
 	err = _dom_mutation_event_create(&evt);
 	if (err != DOM_NO_ERR)
 		return err;

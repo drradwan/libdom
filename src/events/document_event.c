@@ -65,6 +65,8 @@ dom_exception _dom_document_event_internal_initialise(
 
 	dei->window = NULL;
 	dei->window_pw = NULL;
+	dei->interest = NULL;
+	dei->interest_pw = NULL;
 	dei->actions = actions;
 	dei->actions_ctx = actions_ctx;
 
@@ -92,6 +94,14 @@ void dom_document_set_window_handler(struct dom_document *doc,
 {
 	doc->dei.window = handler;
 	doc->dei.window_pw = pw;
+}
+
+/* Documented in dom/events/document_event.h */
+void dom_document_set_mutation_interest(struct dom_document *doc,
+		dom_document_mutation_interest interest, void *pw)
+{
+	doc->dei.interest = interest;
+	doc->dei.interest_pw = pw;
 }
 
 /**

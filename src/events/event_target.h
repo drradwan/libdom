@@ -59,6 +59,9 @@ dom_exception _dom_event_target_internal_initialise(
 /* Finalise this EventTarget */
 void _dom_event_target_internal_finalise(dom_event_target_internal *eti);
 
+/* How many listeners for mutation events there are, in all documents */
+unsigned int _dom_event_target_mutation_listeners(void);
+
 dom_exception _dom_event_target_add_event_listener(
 		dom_event_target_internal *eti,
 		dom_string *type, struct dom_event_listener *listener, 

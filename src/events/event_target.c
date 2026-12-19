@@ -7,6 +7,7 @@
 
 #include <assert.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "events/event.h"
 #include "events/event_listener.h"
@@ -19,8 +20,27 @@
 #include "utils/utils.h"
 #include "utils/validate.h"
 
+/** Listeners for mutation events, see _dom_event_target_mutation_listeners() */
+static unsigned int mutation_listeners;
+
+static bool is_mutation(dom_string *type)
+{
+	/* Only they begin so, beside DOMContentLoaded and the like, for which
+	 * it does no harm */
+	return strncmp(dom_string_data(type), "DOM", 3) == 0 &&
+			strcmp(dom_string_data(type), "DOMContentLoaded") != 0;
+}
+
+/* Documented in event_target.h */
+unsigned int _dom_event_target_mutation_listeners(void)
+{
+	return mutation_listeners;
+}
+
 static void event_target_destroy_listener(struct listener_entry *e)
 {
+	if (is_mutation(e->type))
+		mutation_listeners--;
 	list_del(&e->list);
 	dom_event_listener_unref(e->listener);
 	dom_string_unref(e->type);
@@ -86,6 +106,8 @@ dom_exception _dom_event_target_add_event_listener(
 	le->listener = listener;
 	dom_event_listener_ref(listener);
 	le->capture = capture;
+	if (is_mutation(type))
+		mutation_listeners++;
 
 	if (eti->listeners == NULL) {
 		eti->listeners = le;
@@ -133,10 +155,7 @@ dom_exception _dom_event_target_remove_event_listener(
 						(struct listener_entry *)
 						le->list.next;
 				}
-				list_del(&le->list);
-				dom_event_listener_unref(le->listener);
-				dom_string_unref(le->type);
-				free(le);
+				event_target_destroy_listener(le);
 				break;
 			}
 

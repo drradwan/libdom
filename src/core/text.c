@@ -217,13 +217,6 @@ dom_exception _dom_text_split_text(dom_text *text,
 	/* Release our reference on the value (the new node has its own) */
 	dom_string_unref(value);
 
-	/* Delete the data after the split point */
-	err = dom_characterdata_delete_data(&text->base, offset, len - offset);
-	if (err != DOM_NO_ERR) {
-		dom_node_unref(res);
-		return err;
-	}
-
 	if (t->parent != NULL) {
 		dom_node_internal *inserted;
 
@@ -234,6 +227,13 @@ dom_exception _dom_text_split_text(dom_text *text,
 			return err;
 		}
 		dom_node_unref(inserted);
+	}
+
+	/* Delete the data after the split point */
+	err = dom_characterdata_delete_data(&text->base, offset, len - offset);
+	if (err != DOM_NO_ERR) {
+		dom_node_unref(res);
+		return err;
 	}
 
 	*result = res;

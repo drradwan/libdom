@@ -52,6 +52,8 @@ static inline dom_exception _dom_node_attach_range(dom_node_internal *first,
 		dom_node_internal *next);
 static inline dom_exception _dom_node_detach_range(dom_node_internal *first,
 		dom_node_internal *last);
+static inline void _dom_node_unlink_range(dom_node_internal *first,
+		dom_node_internal *last);
 static inline void _dom_node_replace(dom_node_internal *old, 
 		dom_node_internal *replacement);
 
@@ -455,6 +457,14 @@ dom_exception _dom_node_set_node_value(dom_node_internal *node,
 	 * the type-specific function */
 	if (node->type == DOM_ATTRIBUTE_NODE)
 		return dom_attr_set_value((struct dom_attr *) node, value);
+
+	/* Text tells of the change */
+	if (node->type == DOM_TEXT_NODE || node->type == DOM_COMMENT_NODE ||
+			node->type == DOM_CDATA_SECTION_NODE)
+		return dom_characterdata_set_data(
+				(struct dom_characterdata *) node,
+				value != NULL ? value :
+				node->owner->_memo_empty);
 
 	if (node->value != NULL)
 		dom_string_unref(node->value);
@@ -988,8 +998,11 @@ dom_exception _dom_node_remove_child(dom_node_internal *node,
 	if (err != DOM_NO_ERR)
 		return err;
 
-	/* Detach the node */
-	_dom_node_detach(old_child);
+	/* Detach the node, of which was told already. It is in no tree now, so
+	 * it must be in the pending list */
+	dom_node_mark_pending(old_child);
+	_dom_node_unlink_range(old_child, old_child);
+	old_child->parent = old_child->previous = old_child->next = NULL;
 
 	*result = (dom_node_internal *) dom_node_ref(old_child);
 
@@ -1165,7 +1178,7 @@ dom_exception _dom_node_clone_node(dom_node_internal *node, bool deep,
  */
 dom_exception _dom_node_normalize(dom_node_internal *node)
 {
-	dom_node_internal *n, *p;
+	dom_node_internal *n, *p, *removed;
 	dom_exception err;
 
 	if (_dom_node_readonly(node)) {
@@ -1184,8 +1197,10 @@ dom_exception _dom_node_normalize(dom_node_internal *node)
 			if (err != DOM_NO_ERR)
 				return err;
 
-			_dom_node_detach(n);
-			dom_node_try_destroy(n);
+			err = _dom_node_remove_child(node, n, &removed);
+			if (err != DOM_NO_ERR)
+				return err;
+			dom_node_unref(removed);
 			n = p->next;
 			continue;
 		}
@@ -2166,6 +2181,24 @@ dom_exception _dom_node_attach_range(dom_node_internal *first,
 }
 
 /**
+ * Take a range of nodes out of the list of their siblings
+ *
+ * Nobody is told, and the nodes themselves stay as they are.
+ */
+void _dom_node_unlink_range(dom_node_internal *first, dom_node_internal *last)
+{
+	if (first->previous != NULL)
+		first->previous->next = last->next;
+	else
+		first->parent->first_child = last->next;
+
+	if (last->next != NULL)
+		last->next->previous = first->previous;
+	else
+		last->parent->last_child = first->previous;
+}
+
+/**
  * Detach a range of nodes from the tree
  *
  * \param first  The first node in the range
@@ -2181,15 +2214,7 @@ dom_exception _dom_node_detach_range(dom_node_internal *first,
 	dom_node_internal *n;
 	dom_exception err = DOM_NO_ERR;
 
-	if (first->previous != NULL)
-		first->previous->next = last->next;
-	else
-		first->parent->first_child = last->next;
-
-	if (last->next != NULL)
-		last->next->previous = first->previous;
-	else
-		last->parent->last_child = first->previous;
+	_dom_node_unlink_range(first, last);
 
 	parent = first->parent;
 	for (n = first; n != last->next; n = n->next) {

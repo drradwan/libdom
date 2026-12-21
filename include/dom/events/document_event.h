@@ -99,6 +99,14 @@ typedef void (*dom_document_window_handler)(struct dom_event *evt,
 void dom_document_set_window_handler(struct dom_document *doc,
 		dom_document_window_handler handler, void *pw);
 
+/**
+ * Change who does the default actions of the document's events (NULL for
+ * none): the browser's view of a document can go before the document, which
+ * script may keep
+ */
+void dom_document_set_default_actions(struct dom_document *doc,
+		dom_events_default_action_fetcher actions, void *pw);
+
 /** The mutation events */
 typedef enum {
 	DOM_MUTATION_OF_CHILD,		/**< DOMNodeInserted, DOMNodeRemoved */

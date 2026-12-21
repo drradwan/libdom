@@ -97,6 +97,14 @@ void dom_document_set_window_handler(struct dom_document *doc,
 }
 
 /* Documented in dom/events/document_event.h */
+void dom_document_set_default_actions(struct dom_document *doc,
+		dom_events_default_action_fetcher actions, void *pw)
+{
+	doc->dei.actions = actions;
+	doc->dei.actions_ctx = pw;
+}
+
+/* Documented in dom/events/document_event.h */
 void dom_document_set_mutation_interest(struct dom_document *doc,
 		dom_document_mutation_interest interest, void *pw)
 {

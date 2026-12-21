@@ -21,6 +21,14 @@ typedef struct dom_xml_parser dom_xml_parser;
 dom_xml_parser *dom_xml_parser_create(const char *enc, const char *int_enc,
 		dom_msg msg, void *mctx, dom_document **document);
 
+/* Create an XML parser instance whose document is an HTML document (an
+ * XHTML file): its elements in the HTML namespace are HTML elements, and
+ * daf and daf_ctx give its events' default actions as an HTML parser's */
+dom_xml_parser *dom_xml_parser_create_html(const char *enc,
+		dom_msg msg, void *mctx,
+		dom_events_default_action_fetcher daf, void *daf_ctx,
+		dom_document **document);
+
 /* Destroy an XML parser instance */
 void dom_xml_parser_destroy(dom_xml_parser *parser);
 

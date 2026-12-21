@@ -475,14 +475,14 @@ expat_xmlparser_unknown_data_handler(void *_parser,
  *
  * int_enc is ignored due to it being made of bees.
  */
-dom_xml_parser *
-dom_xml_parser_create(const char *enc, const char *int_enc,
-		      dom_msg msg, void *mctx, dom_document **document)
+static dom_xml_parser *
+expat_xmlparser_create(const char *enc, dom_implementation_type type,
+		dom_msg msg, void *mctx,
+		dom_events_default_action_fetcher daf, void *daf_ctx,
+		dom_document **document)
 {
 	dom_xml_parser *parser;
 	dom_exception err;
-
-	UNUSED(int_enc);
 
 	parser = calloc(1, sizeof(*parser));
 	if (parser == NULL) {
@@ -504,12 +504,12 @@ dom_xml_parser_create(const char *enc, const char *int_enc,
 	parser->doc = NULL;
 
 	err = dom_implementation_create_document(
-		DOM_IMPLEMENTATION_XML,
+		type,
 		/* namespace */ NULL,
 		/* qname */ NULL,
 		/* doctype */ NULL,
-		NULL,
-		NULL,
+		daf,
+		daf_ctx,
 		document);
 
 	if (err != DOM_NO_ERR) {
@@ -555,6 +555,25 @@ dom_xml_parser_create(const char *enc, const char *int_enc,
 	parser->is_cdata = false;
 
 	return parser;
+}
+
+dom_xml_parser *
+dom_xml_parser_create(const char *enc, const char *int_enc,
+		      dom_msg msg, void *mctx, dom_document **document)
+{
+	UNUSED(int_enc);
+
+	return expat_xmlparser_create(enc, DOM_IMPLEMENTATION_XML, msg, mctx,
+			NULL, NULL, document);
+}
+
+dom_xml_parser *
+dom_xml_parser_create_html(const char *enc, dom_msg msg, void *mctx,
+		dom_events_default_action_fetcher daf, void *daf_ctx,
+		dom_document **document)
+{
+	return expat_xmlparser_create(enc, DOM_IMPLEMENTATION_HTML, msg, mctx,
+			daf, daf_ctx, document);
 }
 
 /**

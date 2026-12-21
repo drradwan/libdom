@@ -623,6 +623,7 @@ dom_exception _dom_element_initialise(struct dom_document *doc,
 	assert(doc != NULL);
 
 	el->attributes = NULL;
+	el->html = false;
 
 	/* Initialise the base class */
 	err = _dom_node_initialise(&el->base, doc, DOM_ELEMENT_NODE,
@@ -1585,6 +1586,8 @@ dom_exception _dom_element_copy_internal(dom_element *old, dom_element *new)
 {
 	dom_exception err;
 	uint32_t classnr;
+
+	new->html = old->html;
 
 	if (old->attributes != NULL) {
 		/* Copy the attribute list */

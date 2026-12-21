@@ -76,8 +76,18 @@ dom_exception _dom_html_element_initialise(
 			params->name, params->namespace, params->prefix);
 	if (err != DOM_NO_ERR)
 		return err;
-	
+	el->base.html = true;
+
 	return err;
+}
+
+/* exported interface documented in dom/html/html_element.h */
+bool dom_html_element_is(struct dom_node *node)
+{
+	dom_node_internal *n = (dom_node_internal *) node;
+
+	return n != NULL && n->type == DOM_ELEMENT_NODE &&
+			((struct dom_element *) n)->html;
 }
 
 void _dom_html_element_finalise(struct dom_html_element *ele)

@@ -39,6 +39,10 @@ struct dom_element {
 
 	lwc_string **classes;
 	uint32_t n_classes;
+
+	bool html;	/**< A dom_html_element, which only HTML documents
+			 * make: an XML document's element in the HTML
+			 * namespace is not one */
 };
 
 void _dom_element_attributes_set_owner(struct dom_element *element,

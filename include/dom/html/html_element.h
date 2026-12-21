@@ -146,16 +146,29 @@ static inline dom_exception dom_html_element_set_class_name(
 		dom_html_element_set_class_name((dom_html_element *) (e), \
 		(class_name))
 
+/**
+ * Whether a node is a dom_html_element, whose dom_html_element_* functions
+ * may be called: an element an HTML document made, in any namespace. An
+ * element in the HTML namespace that an XML document made is not one.
+ */
+bool dom_html_element_is(struct dom_node *node);
+
 static inline dom_exception dom_html_element_get_tag_type(
 		const struct dom_html_element *element,
 		dom_html_element_type *type)
 {
+	/* any element may be asked: one an XML document made has none */
+	if (!dom_html_element_is((struct dom_node *) element)) {
+		*type = DOM_HTML_ELEMENT_TYPE__UNKNOWN;
+		return DOM_NO_ERR;
+	}
 	return ((dom_html_element_vtable *) ((dom_node *) element)->vtable)->
 		dom_html_element_get_tag_type(element, type);
 }
 #define dom_html_element_get_tag_type(e, type) \
 		dom_html_element_get_tag_type((const dom_html_element *) (e), \
 		(type))
+
 
 #endif
 

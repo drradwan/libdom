@@ -297,6 +297,39 @@ dom_exception dom_html_form_element_reset(dom_html_form_element *ele)
 /*-----------------------------------------------------------------------*/
 /* Internal functions */
 
+/* exported interface documented in html_form_element.h */
+dom_html_form_element *_dom_html_form_element_owner(
+		struct dom_node_internal *control, dom_html_form_element *parser)
+{
+	struct dom_html_document *doc =
+		(struct dom_html_document *) control->owner;
+	dom_string *form = doc->elements[DOM_HTML_ELEMENT_TYPE_FORM];
+	struct dom_node_internal *up;
+	dom_string *id = NULL;
+	dom_element *found = NULL;
+
+	if (dom_element_get_attribute((dom_element *) control,
+			doc->memoised[hds_form], &id) == DOM_NO_ERR &&
+			id != NULL) {
+		if (dom_document_get_element_by_id(doc, id, &found) !=
+				DOM_NO_ERR)
+			found = NULL;
+		dom_string_unref(id);
+		if (found == NULL)
+			return NULL;
+		up = (struct dom_node_internal *) found;
+		dom_node_unref(found);
+		return dom_string_caseless_isequal(up->name, form) ?
+				(dom_html_form_element *) up : NULL;
+	}
+
+	for (up = control->parent; up != NULL; up = up->parent)
+		if (up->type == DOM_ELEMENT_NODE &&
+				dom_string_caseless_isequal(up->name, form))
+			return (dom_html_form_element *) up;
+	return parser;
+}
+
 /* Callback function to test whether certain node is a form control, see 
  * src/html/html_collection.h for detail. */
 static bool _dom_is_form_control(struct dom_node_internal *node, void *ctx)
@@ -311,16 +344,20 @@ static bool _dom_is_form_control(struct dom_node_internal *node, void *ctx)
         /* Form controls are INPUT TEXTAREA SELECT and BUTTON*/
         if (dom_string_caseless_isequal(node->name,
 					doc->elements[DOM_HTML_ELEMENT_TYPE_INPUT]))
-		return ((dom_html_input_element *)node)->form == form;
+		return _dom_html_form_element_owner(node,
+				((dom_html_input_element *) node)->form) == form;
 	if (dom_string_caseless_isequal(node->name,
 					doc->elements[DOM_HTML_ELEMENT_TYPE_TEXTAREA]))
-		return ((dom_html_text_area_element *)node)->form == form;
+		return _dom_html_form_element_owner(node,
+				((dom_html_text_area_element *) node)->form) == form;
 	if (dom_string_caseless_isequal(node->name,
 					doc->elements[DOM_HTML_ELEMENT_TYPE_SELECT]))
-		return ((dom_html_select_element *)node)->form == form;
+		return _dom_html_form_element_owner(node,
+				((dom_html_select_element *) node)->form) == form;
 	if (dom_string_caseless_isequal(node->name,
 					doc->elements[DOM_HTML_ELEMENT_TYPE_BUTTON])) {
-		return ((dom_html_button_element *)node)->form == form;
+		return _dom_html_form_element_owner(node,
+				((dom_html_button_element *) node)->form) == form;
 	}
 
 	return false;

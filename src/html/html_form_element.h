@@ -32,6 +32,12 @@ dom_exception _dom_html_form_element_initialise(
 /* Finalise a dom_html_form_element object */
 void _dom_html_form_element_finalise(struct dom_html_form_element *ele);
 
+/* A control's form owner (HTML 4.10.18.3), not referenced: the form its form
+ * attribute names (or none), else its nearest form ancestor, else the one the
+ * parser gave it (parser) */
+dom_html_form_element *_dom_html_form_element_owner(
+		struct dom_node_internal *control, dom_html_form_element *parser);
+
 /* Destroy a dom_html_form_element object */
 void _dom_html_form_element_destroy(struct dom_html_form_element *ele);
 

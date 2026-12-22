@@ -609,7 +609,7 @@ dom_exception _dom_document_create_processing_instruction(
 dom_exception _dom_document_create_attribute(dom_document *doc,
 		dom_string *name, dom_attr **result)
 {
-	if (_dom_validate_name(name) == false)
+	if (_dom_validate_attribute_name(name) == false)
 		return DOM_INVALID_CHARACTER_ERR;
 
 	return _dom_attr_create(doc, name, NULL, NULL, true, result);

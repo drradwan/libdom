@@ -5,6 +5,8 @@
  * Copyright 2009 Bo Yang <struggleyb.nku@gmail.com>
  */
 
+#include <string.h>
+
 #include <inttypes.h>
 #include <stddef.h>
 
@@ -195,3 +197,20 @@ bool _dom_validate_ncname(dom_string *name)
 	return true;
 }
 
+
+/* Documented in validate.h */
+bool _dom_validate_attribute_name(dom_string *name)
+{
+	const char *s;
+	size_t len, i;
+
+	if (name == NULL)
+		return false;
+	s = dom_string_data(name);
+	len = dom_string_byte_length(name);
+	for (i = 0; i < len; i++) {
+		if (s[i] == '\0' || strchr("\t\n\f\r /=>", s[i]) != NULL)
+			return false;
+	}
+	return len > 0;
+}

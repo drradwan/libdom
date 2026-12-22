@@ -19,6 +19,9 @@
 #include <dom/core/string.h>
 
 bool _dom_validate_name(dom_string *name);
+/** Whether an attribute may have the name (DOM 1.4, "valid attribute local
+ * name"): HTML has attributes that XML has no name for, as "@click" */
+bool _dom_validate_attribute_name(dom_string *name);
 bool _dom_validate_ncname(dom_string *name);
 
 #endif

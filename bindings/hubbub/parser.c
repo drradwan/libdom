@@ -333,6 +333,7 @@ static hubbub_error create_element(void *parser, const hubbub_tag *tag,
 			goto clean1;
 		}
 		flags |= DOM_HTML_SCRIPT_ELEMENT_FLAG_PARSER_INSERTED;
+		flags &= ~DOM_HTML_SCRIPT_ELEMENT_FLAG_NON_BLOCKING;
 		err = dom_html_script_element_set_flags(script, flags);
 		if (err != DOM_NO_ERR) {
 			dom_parser->msg(DOM_MSG_CRITICAL, dom_parser->mctx,

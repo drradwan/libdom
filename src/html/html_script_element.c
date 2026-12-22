@@ -7,6 +7,7 @@
  */
 #include <assert.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <dom/html/html_script_element.h>
 
@@ -95,8 +96,12 @@ dom_exception _dom_html_script_element_parse_attribute(dom_element *ele,
 		dom_string *name, dom_string *value,
 		dom_string **parsed)
 {
-	UNUSED(ele);
-	UNUSED(name);
+	/* "force async" ends once the attribute is added (HTML 4.12.1) */
+	if (dom_string_byte_length(name) == SLEN("async") &&
+			memcmp(dom_string_data(name), "async",
+					SLEN("async")) == 0)
+		((dom_html_script_element *) ele)->flags &=
+				~DOM_HTML_SCRIPT_ELEMENT_FLAG_NON_BLOCKING;
 
 	dom_string_ref(value);
 	*parsed = value;
@@ -143,7 +148,8 @@ dom_exception _dom_html_script_element_copy_internal(
 		return err;
 	}
 
-	new->flags = old->flags;
+	/* "force async" is not copied: the new one was not parsed */
+	new->flags = old->flags | DOM_HTML_SCRIPT_ELEMENT_FLAG_NON_BLOCKING;
 
 	return DOM_NO_ERR;
 }

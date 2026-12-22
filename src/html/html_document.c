@@ -196,17 +196,23 @@ out:
 bool _dom_html_document_finalise(dom_html_document *doc)
 {
 	int sidx;
-	
+
+	/* It comes here again if nodes that are held keep the document */
 	if (doc->cookie != NULL)
 		dom_string_unref(doc->cookie);
+	doc->cookie = NULL;
 	if (doc->url != NULL)
 		dom_string_unref(doc->url);
+	doc->url = NULL;
 	if (doc->domain != NULL)
 		dom_string_unref(doc->domain);
+	doc->domain = NULL;
 	if (doc->referrer != NULL)
 		dom_string_unref(doc->referrer);
+	doc->referrer = NULL;
 	if (doc->title != NULL)
 		dom_string_unref(doc->title);
+	doc->title = NULL;
 	
 	if (doc->memoised != NULL) {
 		for(sidx = 0; sidx < hds_COUNT; ++sidx) {

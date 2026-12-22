@@ -287,6 +287,7 @@ dom_exception _dom_document_initialise(dom_document *doc,
 	}
 
 	doc->dispatching_mutation = 0;
+	doc->finalising = false;
 
 	/* We should not pass a NULL when all things hook up */
 	return _dom_document_event_internal_initialise(&doc->dei, daf, daf_ctx);
@@ -1097,6 +1098,10 @@ dom_exception _dom_document_adopt_node(dom_document *doc,
 		return DOM_NOT_SUPPORTED_ERR;
 	}
 
+	/* DOM 4.5, "adoptNode": a shadow root goes with its host */
+	if (dom_node_as_shadow_root(node) != NULL)
+		return DOM_HIERARCHY_REQUEST_ERR;
+
 	if (n->parent != NULL) {
 		err = dom_node_remove_child(n->parent, node, (void *) &tmp);
 		if (err != DOM_NO_ERR)
@@ -1113,19 +1118,18 @@ dom_exception _dom_document_adopt_node(dom_document *doc,
 	/* Without a parent it is in the pending list of its document */
 	if (old != NULL)
 		dom_node_remove_pending(n);
-	for (tmp = n; tmp != NULL; ) {
+	for (tmp = n; tmp != NULL; tmp = (dom_node_internal *)
+			dom_node_next_included((dom_node *) tmp, node)) {
+		bool root = dom_node_as_shadow_root((dom_node *) tmp) != NULL;
+
+		if (root && old != NULL)
+			dom_node_remove_pending(tmp);
 		tmp->owner = doc;
+		if (root)
+			dom_node_mark_pending(tmp);
 		if (tmp->type == DOM_ELEMENT_NODE)
 			_dom_element_attributes_set_owner(
 					(dom_element *) tmp, doc);
-
-		if (tmp->first_child != NULL) {
-			tmp = tmp->first_child;
-			continue;
-		}
-		while (tmp != n && tmp->next == NULL)
-			tmp = tmp->parent;
-		tmp = tmp == n ? NULL : tmp->next;
 	}
 	dom_node_mark_pending(n);
 
@@ -1245,8 +1249,15 @@ void _dom_document_destroy(dom_node_internal *node)
 {
 	dom_document *doc = (dom_document *) node;
 
+	/* A node in the tree can be all that kept one on the pending list, as
+	 * a host its shadow root: that one's end comes back here */
+	if (doc->finalising)
+		return;
+	doc->finalising = true;
 	if (_dom_document_finalise(doc) == true) {
 		free(doc);
+	} else {
+		doc->finalising = false;
 	}
 }
 

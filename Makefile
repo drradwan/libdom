@@ -71,6 +71,7 @@ INSTALL_ITEMS := $(INSTALL_ITEMS) $(I):$(Is)/implementation.h
 INSTALL_ITEMS := $(INSTALL_ITEMS) $(I):$(Is)/namednodemap.h;$(Is)/node.h
 INSTALL_ITEMS := $(INSTALL_ITEMS) $(I):$(Is)/nodelist.h;$(Is)/tokenlist.h;$(Is)/string.h
 INSTALL_ITEMS := $(INSTALL_ITEMS) $(I):$(Is)/pi.h
+INSTALL_ITEMS := $(INSTALL_ITEMS) $(I):$(Is)/shadow_root.h
 INSTALL_ITEMS := $(INSTALL_ITEMS) $(I):$(Is)/text.h;$(Is)/typeinfo.h
 
 Is := include/dom/events

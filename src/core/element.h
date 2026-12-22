@@ -40,6 +40,8 @@ struct dom_element {
 	lwc_string **classes;
 	uint32_t n_classes;
 
+	struct dom_shadow_root *shadow;	/**< With a reference, or NULL */
+
 	bool html;	/**< A dom_html_element, which only HTML documents
 			 * make: an XML document's element in the HTML
 			 * namespace is not one */

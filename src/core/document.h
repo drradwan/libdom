@@ -72,6 +72,7 @@ struct dom_document {
 	dom_string *_memo_domsubtreemodified; /**< DOMSubtreeModified */
 
 	uint32_t dispatching_mutation; /**< Mutation event semaphore */
+	bool finalising;	/**< Its last nodes are being destroyed */
 };
 
 /* Create a DOM document */

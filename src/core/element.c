@@ -30,6 +30,7 @@
 #include "utils/namespace.h"
 #include "utils/utils.h"
 #include "utils/list.h"
+#include "core/shadow_root.h"
 #include "events/mutation_event.h"
 
 const struct dom_element_vtable _dom_element_vtable = {
@@ -623,6 +624,7 @@ dom_exception _dom_element_initialise(struct dom_document *doc,
 	assert(doc != NULL);
 
 	el->attributes = NULL;
+	el->shadow = NULL;
 	el->html = false;
 
 	/* Initialise the base class */
@@ -651,6 +653,13 @@ dom_exception _dom_element_initialise(struct dom_document *doc,
  */
 void _dom_element_finalise(struct dom_element *ele)
 {
+	if (ele->shadow != NULL) {
+		struct dom_shadow_root *shadow = ele->shadow;
+
+		ele->shadow = NULL;
+		_dom_shadow_root_release(shadow);
+	}
+
 	/* Destroy attributes attached to this node */
 	if (ele->attributes != NULL) {
 		_dom_element_attr_list_destroy(ele->attributes);
@@ -1588,6 +1597,7 @@ dom_exception _dom_element_copy_internal(dom_element *old, dom_element *new)
 	uint32_t classnr;
 
 	new->html = old->html;
+	new->shadow = NULL;
 
 	if (old->attributes != NULL) {
 		/* Copy the attribute list */
@@ -1723,6 +1733,7 @@ dom_exception _dom_element_set_attr(struct dom_element *element,
 				return err;
 		}
 
+		_dom_shadow_attribute_changed(element, name);
 		success = true;
 		err = _dom_dispatch_subtree_modified_event(doc,
 				(dom_event_target *) e, &success);
@@ -1792,6 +1803,7 @@ dom_exception _dom_element_set_attr(struct dom_element *element,
 		dom_node_unref(attr);
 		dom_node_remove_pending(attr);
 
+		_dom_shadow_attribute_changed(element, name);
 		success = true;
 		err = _dom_dispatch_subtree_modified_event(doc,
 				(dom_event_target *) element, &success);
@@ -1869,6 +1881,7 @@ dom_exception _dom_element_remove_attr(struct dom_element *element,
 		if (err != DOM_NO_ERR)
 			return err;
 
+		_dom_shadow_attribute_changed(element, name);
 		success = true;
 		err = _dom_dispatch_subtree_modified_event(doc,
 				(dom_event_target *) e, &success);
@@ -2070,6 +2083,7 @@ dom_exception _dom_element_set_attr_node(struct dom_element *element,
 		element->attributes = match;
 	else
 		_dom_element_attr_list_insert(element->attributes, match);
+	_dom_shadow_attribute_changed(element, match->name);
 
 	return DOM_NO_ERR;
 }
@@ -2143,6 +2157,8 @@ dom_exception _dom_element_remove_attr_node(struct dom_element *element,
 	}
 	_dom_element_attr_list_node_unlink(match);
 	_dom_element_attr_list_node_destroy(match);
+
+	_dom_shadow_attribute_changed(element, name);
 
 	/* Now, cleaup the dom_string */
 	dom_string_unref(name);

@@ -36,6 +36,7 @@
 #include <dom/core/string.h>
 #include <dom/core/text.h>
 #include <dom/core/pi.h>
+#include <dom/core/shadow_root.h>
 #include <dom/core/typeinfo.h>
 #include <dom/core/comment.h>
 

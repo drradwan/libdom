@@ -27,8 +27,10 @@ dom_exception _dom_ui_event_create(struct dom_ui_event **evt)
 	((struct dom_event *) *evt)->vtable = &_event_vtable;
 
 	err = _dom_ui_event_initialise(*evt);
-	if (err == DOM_NO_ERR)
+	if (err == DOM_NO_ERR) {
 		((struct dom_event *) *evt)->kind = DOM_EVENT_KIND_UI;
+		((struct dom_event *) *evt)->composed = true;
+	}
 
 	return err;
 }

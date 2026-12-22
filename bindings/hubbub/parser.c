@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include <hubbub/errors.h>
 #include <hubbub/hubbub.h>
@@ -52,6 +53,8 @@ struct dom_hubbub_parser {
 	dom_script script;      /**< Script callback function */
 
 	void *mctx;		/**< Pointer to client data */
+
+	bool shadow_roots;	/**< Templates may declare them */
 
 	/** The text node last inserted, while characters may still follow;
 	 * those that did are in the buffer until flush_text() */
@@ -415,6 +418,68 @@ static hubbub_error unref_node(void *parser, void *node)
 	return HUBBUB_OK;
 }
 
+static bool has(struct dom_node *element, const char *name, size_t len,
+		dom_string **value)
+{
+	dom_string *key, *found = NULL;
+
+	if (dom_string_create_interned((const uint8_t *) name, len, &key) !=
+			DOM_NO_ERR)
+		return false;
+	if (dom_element_get_attribute(element, key, &found) != DOM_NO_ERR)
+		found = NULL;
+	dom_string_unref(key);
+	if (found == NULL)
+		return false;
+	if (value != NULL)
+		*value = found;
+	else
+		dom_string_unref(found);
+	return true;
+}
+
+/**
+ * Have a template that declares a shadow root give one to the element it is
+ * in, and hold what goes into that (HTML 13.2.6.4.4, "template")
+ *
+ * \return false if it is a template like any other
+ */
+static bool declare_shadow_root(dom_hubbub_parser *parser,
+		struct dom_node *parent, struct dom_node *child)
+{
+	struct dom_shadow_root *root;
+	uint32_t flags = DOM_SHADOW_DECLARATIVE;
+	dom_string *mode;
+	bool valid = true;
+
+	if (parser->shadow_roots == false || dom_html_is_template(child) ==
+			false || has(child, "shadowrootmode",
+			SLEN("shadowrootmode"), &mode) == false)
+		return false;
+	if (strcasecmp(dom_string_data(mode), "closed") == 0)
+		flags |= DOM_SHADOW_CLOSED;
+	else
+		valid = strcasecmp(dom_string_data(mode), "open") == 0;
+	dom_string_unref(mode);
+	if (valid == false)
+		return false;
+
+	if (has(child, "shadowrootdelegatesfocus",
+			SLEN("shadowrootdelegatesfocus"), NULL))
+		flags |= DOM_SHADOW_DELEGATES_FOCUS;
+	if (has(child, "shadowrootclonable", SLEN("shadowrootclonable"), NULL))
+		flags |= DOM_SHADOW_CLONABLE;
+	if (has(child, "shadowrootserializable",
+			SLEN("shadowrootserializable"), NULL))
+		flags |= DOM_SHADOW_SERIALIZABLE;
+	if (dom_element_attach_shadow(parent, flags, &root) != DOM_NO_ERR)
+		return false;
+	valid = dom_html_template_element_set_content(child,
+			(struct dom_document_fragment *) root) == DOM_NO_ERR;
+	dom_node_unref(root);
+	return valid;
+}
+
 static hubbub_error append_child(void *parser, void *parent, void *child,
 		void **result)
 {
@@ -436,6 +501,13 @@ static hubbub_error append_child(void *parser, void *parent, void *child,
 		return HUBBUB_OK;
 	}
 	flush_text(dom_parser);
+
+	if (content == NULL && declare_shadow_root(dom_parser,
+			(struct dom_node *) parent,
+			(struct dom_node *) child)) {
+		*result = dom_node_ref(child);
+		return HUBBUB_OK;
+	}
 
 	err = dom_node_append_child((struct dom_node *) parent,
 				    (struct dom_node *) child,
@@ -933,6 +1005,7 @@ dom_hubbub_parser_create(dom_hubbub_parser_params *params,
 		binding->msg = params->msg;
 	}
 	binding->mctx = params->ctx;
+	binding->shadow_roots = params->shadow_roots;
 
 	/* ensure script function is valid or use the default */
 	if (params->script == NULL) {
@@ -1141,6 +1214,7 @@ dom_hubbub_fragment_parser_create(dom_hubbub_parser_params *params,
 		binding->msg = params->msg;
 	}
 	binding->mctx = params->ctx;
+	binding->shadow_roots = params->shadow_roots;
 
 	/* ensure script function is valid or use the default */
 	if (params->script == NULL) {

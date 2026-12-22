@@ -32,4 +32,11 @@ bool dom_html_is_template(struct dom_node *node);
 dom_exception dom_html_template_element_get_content(struct dom_node *node,
 		struct dom_document_fragment **result);
 
+/**
+ * Have what a template holds be another fragment, as the shadow root that the
+ * parser made of it
+ */
+dom_exception dom_html_template_element_set_content(struct dom_node *node,
+		struct dom_document_fragment *content);
+
 #endif

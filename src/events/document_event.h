@@ -8,6 +8,7 @@
 #ifndef dom_internal_events_document_event_h_
 #define dom_internal_events_document_event_h_
 
+#include <dom/core/shadow_root.h>
 #include <dom/events/document_event.h>
 
 struct dom_event_listener;
@@ -45,6 +46,9 @@ struct dom_document_event_internal {
 	dom_document_mutation_interest interest;
 			/**< Which mutation events are wanted; NULL: all */
 	void *interest_pw;	/**< Client data for interest */
+	dom_document_slots_handler slots;
+			/**< Told of what is assigned to slots */
+	void *slots_pw;		/**< Client data for slots */
 	struct lwc_string_s *event_types[DOM_EVENT_COUNT];
 			/**< Events type names */
 };

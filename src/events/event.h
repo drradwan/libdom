@@ -41,6 +41,11 @@ struct dom_event {
 	bool prevent_default;
 			/**< Whether the default action is prevented */
 
+	bool composed;	/**< Whether it comes out of shadow trees */
+	dom_event_target *origin;	/**< What it was dispatched to, while
+			 * it is; without a reference */
+	dom_event_target *related;	/**< What else it is about */
+
 	bool custom;	/**< Whether this is a custom event */
 
 	uint32_t refcnt;	/**< The reference count of this object */

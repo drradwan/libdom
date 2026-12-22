@@ -33,9 +33,11 @@
 #include "core/entity_ref.h"
 #include "core/node.h"
 #include "core/pi.h"
+#include "core/shadow_root.h"
 #include "core/text.h"
 #include "utils/utils.h"
 #include "utils/validate.h"
+#include "events/mouse_event.h"
 #include "events/mutation_event.h"
 
 static bool _dom_node_permitted_child(const dom_node_internal *parent, 
@@ -169,6 +171,7 @@ dom_exception _dom_node_initialise(dom_node_internal *node,
 	node->last_child = NULL;
 	node->previous = NULL;
 	node->next = NULL;
+	node->assigned_slot = NULL;
 
 	/* Note: nodes do not reference the document to which they belong,
 	 * as this would result in the document never being destroyed once
@@ -768,6 +771,10 @@ dom_exception _dom_node_insert_before(dom_node_internal *node,
 			!_dom_node_permitted_child(node, new_child))
 		return DOM_HIERARCHY_REQUEST_ERR;
 
+	/* A shadow root goes nowhere without its host */
+	if (dom_node_as_shadow_root((dom_node *) new_child) != NULL)
+		return DOM_HIERARCHY_REQUEST_ERR;
+
 	/* Attempting to insert a node before itself is a NOP */
 	if (new_child == ref_child) {
 		dom_node_ref(new_child);
@@ -922,6 +929,9 @@ dom_exception _dom_node_replace_child(dom_node_internal *node,
 			return DOM_HIERARCHY_REQUEST_ERR;
 	}
 
+	if (dom_node_as_shadow_root((dom_node *) new_child) != NULL)
+		return DOM_HIERARCHY_REQUEST_ERR;
+
 	/* Attempting to replace a node with itself is a NOP */
 	if (new_child == old_child) {
 		dom_node_ref(old_child);
@@ -1002,6 +1012,7 @@ dom_exception _dom_node_remove_child(dom_node_internal *node,
 	 * it must be in the pending list */
 	dom_node_mark_pending(old_child);
 	_dom_node_unlink_range(old_child, old_child);
+	_dom_shadow_child_changed(node, old_child);
 	old_child->parent = old_child->previous = old_child->next = NULL;
 
 	*result = (dom_node_internal *) dom_node_ref(old_child);
@@ -1149,6 +1160,12 @@ dom_exception _dom_node_clone_node(dom_node_internal *node, bool deep,
 			dom_node_unref(cc);
 			child = child->next;
 		}
+	}
+
+	err = _dom_shadow_root_clone(node, n);
+	if (err != DOM_NO_ERR) {
+		dom_node_unref(n);
+		return err;
 	}
 
 	*result = n;
@@ -1923,6 +1940,7 @@ dom_exception _dom_node_copy_internal(dom_node_internal *old,
 	new->last_child = NULL;
 	new->previous = NULL;
 	new->next = NULL;
+	new->assigned_slot = NULL;
 
 	assert(old->owner != NULL);
 
@@ -2164,6 +2182,7 @@ dom_exception _dom_node_attach_range(dom_node_internal *first,
 
 	for (n = first; n != last->next; n = n->next) {
 		n->parent = parent;
+		_dom_shadow_child_changed(parent, n);
 		/* Dispatch a DOMNodeInserted event */
 		err = dom_node_dispatch_node_change_event(parent->owner, 
 				n, parent, DOM_MUTATION_ADDITION, &success);
@@ -2222,6 +2241,7 @@ dom_exception _dom_node_detach_range(dom_node_internal *first,
 		err = dom_node_dispatch_node_change_event(n->owner, n,
 				n->parent, DOM_MUTATION_REMOVAL, &success);
 
+		_dom_shadow_child_changed(parent, n);
 		n->parent = NULL;
 	}
 
@@ -2263,6 +2283,7 @@ void _dom_node_replace(dom_node_internal *old,
 		last = replacement;
 	}
 
+	_dom_shadow_child_changed(old->parent, old);
 	if (first == NULL) {
 		/* All we're doing is removing old */
 		if (old->previous == NULL) {
@@ -2291,6 +2312,7 @@ void _dom_node_replace(dom_node_internal *old,
 
 	for (n = first; n != NULL && n != last->next; n = n->next) {
 		n->parent = old->parent;
+		_dom_shadow_child_changed(n->parent, n);
 	}
 
 	old->previous = old->next = old->parent = NULL;
@@ -2439,36 +2461,163 @@ dom_exception _dom_node_remove_event_listener_ns(dom_event_target *et,
 }
 
 
-/** Helper for allocating/expanding array of event targets */
-static inline dom_exception _dom_event_targets_expand(
-		uint32_t *ntargets_allocated,
-		dom_event_target ***targets)
+/** A node in the path of an event */
+struct path_item {
+	dom_node_internal *node;	/**< With a reference while it runs */
+	dom_node_internal *target;	/**< What the target is from here */
+	bool at_target;			/**< It is the node itself */
+};
+
+/** Helper for expanding the array of event targets */
+static dom_exception _dom_event_path_expand(uint32_t *allocated,
+		struct path_item **path)
 {
-	dom_event_target **t = *targets;
-	uint32_t size = *ntargets_allocated;
+	uint32_t size = *allocated != 0 ? *allocated * 2 : 32;
+	struct path_item *grown = realloc(*path, size * sizeof(*grown));
 
-	if (t == NULL) {
-		/* Create the event target list */
-		size = 64;
-		t = calloc(size, sizeof(*t));
-		if (t == NULL) {
-			return DOM_NO_MEM_ERR;
-		}
-	} else {
-		/* Extend events target list */
-		dom_event_target **tmp = realloc(t, size * 2 * sizeof(*t));
-		if (tmp == NULL) {
-			return DOM_NO_MEM_ERR;
-		}
-		memset(tmp + size, 0, size * sizeof(*tmp));
-		t = tmp;
-		size *= 2;
-	}
-
-	*ntargets_allocated = size;
-	*targets = t;
-
+	if (grown == NULL)
+		return DOM_NO_MEM_ERR;
+	*allocated = size;
+	*path = grown;
 	return DOM_NO_ERR;
+}
+
+/**
+ * The next node in the path of an event (DOM 2.8, "get the parent")
+ *
+ * \param origin  The node it was dispatched to
+ */
+static dom_node_internal *_dom_event_parent(const struct dom_event *evt,
+		const dom_node_internal *origin, const dom_node_internal *node)
+{
+	struct dom_shadow_root *root;
+	struct dom_node *slot;
+
+	if (_dom_shadow_roots == 0 || evt->kind == DOM_EVENT_KIND_MUTATION)
+		return node->parent;
+	if (node->parent != NULL) {
+		slot = dom_node_assigned_slot((const struct dom_node *) node);
+		return slot != NULL ? (dom_node_internal *) slot :
+				node->parent;
+	}
+	root = dom_node_as_shadow_root((const struct dom_node *) node);
+	if (root == NULL || (evt->composed == false &&
+			dom_node_containing_shadow_root(
+			(const struct dom_node *) origin) == root))
+		return NULL;
+	return root->host;
+}
+
+/** Set the target of an event, which has a reference to it */
+static void _dom_event_set_target(struct dom_event *evt,
+		dom_node_internal *target)
+{
+	dom_event_target *before = evt->target;
+
+	if (before == (dom_event_target *) target)
+		return;
+	evt->target = target != NULL ? (dom_event_target *)
+			dom_node_ref(target) : NULL;
+	if (before != NULL)
+		dom_node_unref(before);
+}
+
+/* Documented in dom/events/event.h */
+dom_event_target *dom_event_get_related(struct dom_event *evt)
+{
+	dom_event_target *related = evt->related;
+
+	if (related == NULL && evt->kind == DOM_EVENT_KIND_MOUSE)
+		dom_mouse_event_get_related_target(evt, &related);
+	return related;
+}
+
+/* Documented in dom/events/event.h */
+uint32_t dom_event_get_path(struct dom_event *evt, struct dom_node ***nodes)
+{
+	struct item {
+		dom_node_internal *node;
+		bool closed_root, closed_slot;
+	} *path = NULL;
+	dom_node_internal *n, *before = NULL;
+	uint32_t size = 0, count = 0, at = 0, first, i, k = 0;
+	int level = 0, most;
+
+	*nodes = NULL;
+	if (evt->in_dispatch == false || evt->origin == NULL)
+		return 0;
+	for (n = (dom_node_internal *) evt->origin; n != NULL;
+			n = _dom_event_parent(evt, (dom_node_internal *)
+					evt->origin, n)) {
+		struct dom_shadow_root *root = dom_node_as_shadow_root(
+				(struct dom_node *) n);
+
+		if (count == size) {
+			struct item *grown = realloc(path, (size = 2 * size +
+					16) * sizeof(*grown));
+
+			if (grown == NULL) {
+				free(path);
+				return 0;
+			}
+			path = grown;
+		}
+		path[count].node = n;
+		path[count].closed_root = root != NULL &&
+				(root->flags & DOM_SHADOW_CLOSED);
+		root = before != NULL && before->parent != n &&
+				dom_html_is_slot((struct dom_node *) n) ?
+				dom_node_containing_shadow_root(
+				(struct dom_node *) n) : NULL;
+		path[count].closed_slot = root != NULL &&
+				(root->flags & DOM_SHADOW_CLOSED);
+		if (evt->current == (dom_event_target *) n)
+			at = count;
+		before = n;
+		count++;
+	}
+	if (evt->current == NULL)
+		at = count - 1;		/* the window */
+
+	*nodes = calloc(count, sizeof(**nodes));
+	if (*nodes == NULL) {
+		free(path);
+		return 0;
+	}
+	/* DOM 2.2, "composedPath()": what is deeper in closed trees than the
+	 * current target is left out, on both sides of it */
+	first = at;
+	most = 0;
+	for (i = at; i > 0; i--) {
+		const struct item *item = &path[i - 1];
+
+		if (path[i - 1].closed_root)
+			level++;
+		if (level <= most)
+			first = i - 1;
+		else
+			path[i - 1].node = NULL;
+		if (item->closed_slot) {
+			level--;
+			if (level < most)
+				most = level;
+		}
+	}
+	level = 0;
+	most = 0;
+	for (i = first; i < count; i++) {
+		if (i > at && path[i].closed_slot)
+			level++;
+		if (path[i].node != NULL && level <= most)
+			(*nodes)[k++] = (struct dom_node *) path[i].node;
+		if (i > at && path[i].closed_root) {
+			level--;
+			if (level < most)
+				most = level;
+		}
+	}
+	free(path);
+	return k;
 }
 
 /* Helper to determine if an event is a mutation event */
@@ -2511,7 +2660,8 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 	dom_node_internal *target = (dom_node_internal *) et;
 	dom_document *doc;
 	dom_document_event_internal *dei = NULL;
-	dom_event_target **targets;
+	dom_node_internal *shown, *related, *before = NULL, *origin = target;
+	struct path_item *targets;
 	uint32_t ntargets, ntargets_allocated, targetnr;
 	dom_document_window_handler window = NULL;
 	void *pw;
@@ -2551,10 +2701,37 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 	ntargets_allocated = 0;
 	ntargets = 0;
 
+	/* A target that looks to be where the event is related to hears
+	 * nothing: that happened within it (DOM 2.9, "dispatch") */
+	related = _dom_shadow_roots != 0 ? (dom_node_internal *)
+			dom_event_get_related(evt) : NULL;
+	shown = target;
+	if (related != NULL && related != target && dom_node_retarget(
+			(dom_node *) related, (dom_node *) target) ==
+			(dom_node *) target)
+		target = NULL;
+
 	/* Add interested event listeners to array */
-	for (; target != NULL; target = target->parent) {
+	for (; target != NULL; before = target, target = _dom_event_parent(evt,
+			origin, target)) {
 		struct listener_entry *le = target->eti.listeners;
 		bool target_has_listener = false;
+
+		/* The host of the root the target is in is the target for
+		 * what is around it */
+		if (before != NULL && dom_node_as_shadow_root(
+				(dom_node *) before) != NULL) {
+			dom_node_internal *seen = (dom_node_internal *)
+					dom_node_retarget((dom_node *) shown,
+							(dom_node *) target);
+
+			if (seen != shown && related != NULL &&
+					dom_node_retarget((dom_node *) related,
+					(dom_node *) target) ==
+					(dom_node *) seen)
+				break;
+			shown = seen;
+		}
 
 		/* A node that is in the document has the window above it,
 		 * except for load (DOM 2.9, "get the parent" of a document) */
@@ -2585,21 +2762,25 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 		/* The event target is listening for this event type,
 		 * so add it to the array. */
 		if (ntargets == ntargets_allocated) {
-			err = _dom_event_targets_expand(&ntargets_allocated,
+			err = _dom_event_path_expand(&ntargets_allocated,
 					&targets);
 			if (err != DOM_NO_ERR) {
 				ret = err;
 				goto cleanup;
 			}
 		}
-		targets[ntargets++] = (dom_event_target *)dom_node_ref(target);
+		targets[ntargets].node = (dom_node_internal *)
+				dom_node_ref(target);
+		targets[ntargets].target = (dom_node_internal *)
+				dom_node_ref(shown);
+		targets[ntargets++].at_target = target == shown;
 	}
 
 	/* Fill the target of the event, which keeps it after dispatch */
-	dom_node_ref(et);
-	if (evt->target != NULL)
-		dom_node_unref(evt->target);
-	evt->target = et;
+	dom_node_ref(origin);
+	dom_node_ref(shown);
+	evt->origin = et;
+	_dom_event_set_target(evt, origin);
 	evt->phase = DOM_CAPTURING_PHASE;
 
 	/* The started callback of default action */
@@ -2614,23 +2795,26 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 	}
 
 	/* Down the path to the target, for the capture listeners, and up
-	 * again for the others (DOM 2.9, "dispatch"). The target is at
-	 * DOM_AT_TARGET both times. A handler can end it by stopPropagation
-	 * or stopImmediatePropagation; the default action still follows. */
+	 * again for the others (DOM 2.9, "dispatch"). The target, and the
+	 * host of a tree it is in, is at DOM_AT_TARGET both times. A handler
+	 * can end it by stopPropagation or stopImmediatePropagation; the
+	 * default action still follows. */
 	if (window != NULL && evt->stop == false && evt->stop_now == false) {
 		evt->current = NULL;
+		_dom_event_set_target(evt, shown);
 		window(evt, true, doc->dei.window_pw);
 	}
 
 	for (targetnr = ntargets; targetnr > 0 && evt->stop == false &&
 			evt->stop_now == false; --targetnr) {
-		dom_node_internal *node =
-			(dom_node_internal *) targets[targetnr - 1];
+		const struct path_item *item = &targets[targetnr - 1];
 
-		evt->phase = targets[targetnr - 1] == et ?
-				DOM_AT_TARGET : DOM_CAPTURING_PHASE;
-		err = _dom_event_target_dispatch(targets[targetnr - 1],
-				&node->eti, evt, DOM_CAPTURING_PHASE, success);
+		evt->phase = item->at_target ? DOM_AT_TARGET :
+				DOM_CAPTURING_PHASE;
+		_dom_event_set_target(evt, item->target);
+		err = _dom_event_target_dispatch((dom_event_target *)
+				item->node, &item->node->eti, evt,
+				DOM_CAPTURING_PHASE, success);
 		if (err != DOM_NO_ERR) {
 			ret = err;
 			goto cleanup;
@@ -2639,16 +2823,17 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 
 	for (targetnr = 0; targetnr < ntargets && evt->stop == false &&
 			evt->stop_now == false; ++targetnr) {
-		dom_node_internal *node =
-			(dom_node_internal *) targets[targetnr];
+		const struct path_item *item = &targets[targetnr];
 
-		if (targets[targetnr] != et && evt->bubble == false)
-			break;
+		if (item->at_target == false && evt->bubble == false)
+			continue;
 
-		evt->phase = targets[targetnr] == et ?
-				DOM_AT_TARGET : DOM_BUBBLING_PHASE;
-		err = _dom_event_target_dispatch(targets[targetnr],
-				&node->eti, evt, DOM_BUBBLING_PHASE, success);
+		evt->phase = item->at_target ? DOM_AT_TARGET :
+				DOM_BUBBLING_PHASE;
+		_dom_event_set_target(evt, item->target);
+		err = _dom_event_target_dispatch((dom_event_target *)
+				item->node, &item->node->eti, evt,
+				DOM_BUBBLING_PHASE, success);
 		if (err != DOM_NO_ERR) {
 			ret = err;
 			goto cleanup;
@@ -2660,9 +2845,12 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 			evt->stop == false && evt->stop_now == false) {
 		evt->phase = DOM_BUBBLING_PHASE;
 		evt->current = NULL;
+		_dom_event_set_target(evt, shown);
 		window(evt, false, doc->dei.window_pw);
 	}
 
+	/* The default action is that of the node itself */
+	_dom_event_set_target(evt, origin);
 	if (dei->actions == NULL)
 		goto cleanup;
 
@@ -2694,11 +2882,10 @@ cleanup:
 	}
 
 	while (ntargets--) {
-		dom_node_unref(targets[ntargets]);
+		dom_node_unref(targets[ntargets].node);
+		dom_node_unref(targets[ntargets].target);
 	}
-	if (targets != NULL) {
-		free(targets);
-	}
+	free(targets);
 
 	if (dei != NULL && dei->actions != NULL) {
 		dom_default_action_callback cb = dei->actions(evt->type,
@@ -2706,6 +2893,20 @@ cleanup:
 		if (cb != NULL) {
 			cb(evt, pw);
 		}
+	}
+
+	/* What script sees of it from now on is what the outermost listener
+	 * did, and nothing of a tree it did not come out of */
+	if (evt->origin != NULL) {
+		evt->origin = NULL;
+		if (_dom_shadow_roots != 0 &&
+				evt->kind != DOM_EVENT_KIND_MUTATION)
+			_dom_event_set_target(evt,
+					dom_node_containing_shadow_root(
+					(dom_node *) shown) != NULL ? NULL :
+					shown);
+		dom_node_unref(shown);
+		dom_node_unref(origin);
 	}
 
 	return ret;
@@ -2724,28 +2925,15 @@ dom_exception _dom_node_dispatch_node_change_event(dom_document *doc,
 	if (err != DOM_NO_ERR)
 		return err;
 
-	/* Fire document change event at subtree */
-	target = node->first_child;
-	while (target != NULL) {
+	/* Fire document change event at subtree, with what is in shadow
+	 * roots there */
+	for (target = node; (target = (dom_node_internal *)
+			dom_node_next_included((dom_node *) target,
+					(dom_node *) node)) != NULL; ) {
 		err = _dom_dispatch_node_change_document_event(doc, target, 
 				change, success);
 		if (err != DOM_NO_ERR)
 			return err;
-
-		if (target->first_child != NULL) {
-			target = target->first_child;
-		} else if (target->next != NULL) {
-			target = target->next;
-		} else {
-			dom_node_internal *parent = target->parent;
-
-			while (parent != node && target == parent->last_child) {
-				target = parent;
-				parent = target->parent;
-			}
-
-			target = target->next;
-		}
 	}
 
 	return DOM_NO_ERR;

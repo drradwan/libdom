@@ -67,6 +67,8 @@ struct dom_node_internal {
 	dom_node_internal *next;		/**< Next sibling */
 
 	struct dom_document *owner;	/**< Owning document */
+	dom_node_internal *assigned_slot;	/**< Of a host's child, while
+			 * the host's shadow root says it holds */
 
 	dom_string *namespace;		/**< Namespace URI */
 	dom_string *prefix;		/**< Namespace prefix */

@@ -47,18 +47,45 @@ static void content_handler(dom_node_operation operation, dom_string *key,
 	}
 }
 
+static dom_exception content_key(dom_string **key)
+{
+	static const char name[] = "__libdom_template_content";
+
+	return dom_string_create_interned((const uint8_t *) name, SLEN(name),
+			key);
+}
+
+/* Documented in dom/html/html_template_element.h */
+dom_exception dom_html_template_element_set_content(struct dom_node *node,
+		struct dom_document_fragment *content)
+{
+	dom_exception err;
+	dom_string *key;
+	void *old = NULL;
+
+	err = content_key(&key);
+	if (err != DOM_NO_ERR)
+		return err;
+	err = dom_node_set_user_data(node, key, dom_node_ref(content),
+			content_handler, &old);
+	if (err != DOM_NO_ERR)
+		dom_node_unref(content);
+	else if (old != NULL)
+		dom_node_unref(old);
+	dom_string_unref(key);
+	return err;
+}
+
 /* Documented in dom/html/html_template_element.h */
 dom_exception dom_html_template_element_get_content(struct dom_node *node,
 		struct dom_document_fragment **result)
 {
-	static const char name[] = "__libdom_template_content";
 	dom_document_fragment *content = NULL;
 	dom_exception err;
 	dom_string *key;
 	void *old;
 
-	err = dom_string_create_interned((const uint8_t *) name, SLEN(name),
-			&key);
+	err = content_key(&key);
 	if (err != DOM_NO_ERR)
 		return err;
 

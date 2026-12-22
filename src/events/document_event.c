@@ -67,6 +67,8 @@ dom_exception _dom_document_event_internal_initialise(
 	dei->window_pw = NULL;
 	dei->interest = NULL;
 	dei->interest_pw = NULL;
+	dei->slots = NULL;
+	dei->slots_pw = NULL;
 	dei->actions = actions;
 	dei->actions_ctx = actions_ctx;
 

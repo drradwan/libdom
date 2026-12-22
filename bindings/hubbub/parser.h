@@ -61,6 +61,9 @@ typedef struct dom_hubbub_parser_params {
 	dom_msg msg; /**< Informational message function */
 	void *ctx; /**< Pointer to client-specific private data */
 
+	bool shadow_roots; /**< <template shadowrootmode> gives its parent a
+			    * shadow root (HTML 13.2.6.4.4) */
+
 	/** default action fetcher function */
 	dom_events_default_action_fetcher daf;
 } dom_hubbub_parser_params;

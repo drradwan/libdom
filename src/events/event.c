@@ -71,6 +71,10 @@ void _dom_event_finalise(dom_event *evt)
 	if (evt->target != NULL)
 		dom_node_unref(evt->target);
 
+	if (evt->related != NULL)
+		dom_node_unref(evt->related);
+	evt->related = NULL;
+
 	evt->stop = false;
 	evt->stop_now = false;
 	evt->prevent_default = false;
@@ -272,6 +276,25 @@ dom_exception _dom_event_init(dom_event *evt, dom_string *type,
 	evt->timestamp = time(NULL);
 
 	return DOM_NO_ERR;
+}
+
+bool dom_event_is_composed(const dom_event *evt)
+{
+	return evt->composed;
+}
+
+void dom_event_set_composed(dom_event *evt, bool composed)
+{
+	evt->composed = composed;
+}
+
+void dom_event_set_related(dom_event *evt, dom_event_target *related)
+{
+	if (related != NULL)
+		dom_node_ref(related);
+	if (evt->related != NULL)
+		dom_node_unref(evt->related);
+	evt->related = related;
 }
 
 dom_event_kind dom_event_get_kind(const dom_event *evt)

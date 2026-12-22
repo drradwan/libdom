@@ -9,6 +9,7 @@
 #define dom_events_event_h_
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <dom/core/exceptions.h>
 #include <dom/core/string.h>
 #include <dom/events/event_target.h>
@@ -31,6 +32,31 @@ typedef enum {
 } dom_event_kind;
 
 dom_event_kind dom_event_get_kind(const dom_event *evt);
+
+/**
+ * Whether an event comes out of the shadow tree it is dispatched in. Events
+ * of the user, which have a kind for that, do unless it is said otherwise.
+ */
+bool dom_event_is_composed(const dom_event *evt);
+void dom_event_set_composed(dom_event *evt, bool composed);
+
+/**
+ * What else an event is about, e.g. where the focus goes. It is not told to
+ * those for whom that and the target are in one host. Without a reference.
+ */
+dom_event_target *dom_event_get_related(dom_event *evt);
+void dom_event_set_related(dom_event *evt, dom_event_target *related);
+
+struct dom_node;
+
+/**
+ * The path of an event that is being dispatched, without what the current
+ * target cannot know of
+ *
+ * \param nodes  Updated to an array to free(); the nodes have no reference
+ * \return their number
+ */
+uint32_t dom_event_get_path(dom_event *evt, struct dom_node ***nodes);
 
 /** Whether stopPropagation, or stopImmediatePropagation, was called */
 bool dom_event_is_stopped(const dom_event *evt);

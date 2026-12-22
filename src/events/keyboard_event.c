@@ -31,8 +31,10 @@ dom_exception _dom_keyboard_event_create(struct dom_keyboard_event **evt)
 	((struct dom_event *) *evt)->vtable = &_event_vtable;
 
 	err = _dom_keyboard_event_initialise(*evt);
-	if (err == DOM_NO_ERR)
+	if (err == DOM_NO_ERR) {
 		((struct dom_event *) *evt)->kind = DOM_EVENT_KIND_KEYBOARD;
+		((struct dom_event *) *evt)->composed = true;
+	}
 
 	return err;
 }

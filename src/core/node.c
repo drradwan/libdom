@@ -37,7 +37,6 @@
 #include "core/text.h"
 #include "utils/utils.h"
 #include "utils/validate.h"
-#include "events/mouse_event.h"
 #include "events/mutation_event.h"
 
 static bool _dom_node_permitted_child(const dom_node_internal *parent, 
@@ -2525,98 +2524,82 @@ static void _dom_event_set_target(struct dom_event *evt,
 /* Documented in dom/events/event.h */
 dom_event_target *dom_event_get_related(struct dom_event *evt)
 {
-	dom_event_target *related = evt->related;
+	return evt->related;
+}
 
-	if (related == NULL && evt->kind == DOM_EVENT_KIND_MOUSE)
-		dom_mouse_event_get_related_target(evt, &related);
-	return related;
+/** Add a node to the way of an event */
+static dom_exception _dom_event_add_step(struct dom_event *evt, uint32_t *size,
+		dom_node_internal *node, const dom_node_internal *before)
+{
+	struct dom_shadow_root *root = dom_node_as_shadow_root(
+			(struct dom_node *) node);
+	struct dom_event_step *step;
+
+	if (evt->n_path == *size) {
+		uint32_t more = *size * 2 + 32;
+		struct dom_event_step *grown = realloc(evt->path,
+				more * sizeof(*grown));
+
+		if (grown == NULL)
+			return DOM_NO_MEM_ERR;
+		evt->path = grown;
+		*size = more;
+	}
+	step = &evt->path[evt->n_path++];
+	step->node = (dom_node_internal *) dom_node_ref(node);
+	step->closed_root = root != NULL && (root->flags & DOM_SHADOW_CLOSED);
+	root = before != NULL && before->parent != node &&
+			dom_html_is_slot((struct dom_node *) node) ?
+			dom_node_containing_shadow_root(
+			(struct dom_node *) node) : NULL;
+	step->closed_slot = root != NULL && (root->flags & DOM_SHADOW_CLOSED);
+	return DOM_NO_ERR;
 }
 
 /* Documented in dom/events/event.h */
 uint32_t dom_event_get_path(struct dom_event *evt, struct dom_node ***nodes)
 {
-	struct item {
-		dom_node_internal *node;
-		bool closed_root, closed_slot;
-	} *path = NULL;
-	dom_node_internal *n, *before = NULL;
-	uint32_t size = 0, count = 0, at = 0, first, i, k = 0;
-	int level = 0, most;
+	const struct dom_event_step *path = evt->path;
+	uint32_t at, first, i, k = 0;
+	int level = 0, most = 0;
 
 	*nodes = NULL;
-	if (evt->in_dispatch == false || evt->origin == NULL)
+	if (evt->in_dispatch == false || evt->n_path == 0)
 		return 0;
-	for (n = (dom_node_internal *) evt->origin; n != NULL;
-			n = _dom_event_parent(evt, (dom_node_internal *)
-					evt->origin, n)) {
-		struct dom_shadow_root *root = dom_node_as_shadow_root(
-				(struct dom_node *) n);
+	/* without a current target it is at the window, after them all */
+	for (at = 0; at < evt->n_path - 1; at++)
+		if (evt->current == (dom_event_target *) path[at].node)
+			break;
 
-		if (count == size) {
-			struct item *grown = realloc(path, (size = 2 * size +
-					16) * sizeof(*grown));
-
-			if (grown == NULL) {
-				free(path);
-				return 0;
-			}
-			path = grown;
-		}
-		path[count].node = n;
-		path[count].closed_root = root != NULL &&
-				(root->flags & DOM_SHADOW_CLOSED);
-		root = before != NULL && before->parent != n &&
-				dom_html_is_slot((struct dom_node *) n) ?
-				dom_node_containing_shadow_root(
-				(struct dom_node *) n) : NULL;
-		path[count].closed_slot = root != NULL &&
-				(root->flags & DOM_SHADOW_CLOSED);
-		if (evt->current == (dom_event_target *) n)
-			at = count;
-		before = n;
-		count++;
-	}
-	if (evt->current == NULL)
-		at = count - 1;		/* the window */
-
-	*nodes = calloc(count, sizeof(**nodes));
-	if (*nodes == NULL) {
-		free(path);
+	*nodes = calloc(evt->n_path, sizeof(**nodes));
+	if (*nodes == NULL)
 		return 0;
-	}
 	/* DOM 2.2, "composedPath()": what is deeper in closed trees than the
-	 * current target is left out, on both sides of it */
+	 * current target is left out, on both sides of it. Down from there,
+	 * what is found is put in from the end */
 	first = at;
-	most = 0;
+	(*nodes)[at] = (struct dom_node *) path[at].node;
 	for (i = at; i > 0; i--) {
-		const struct item *item = &path[i - 1];
+		const struct dom_event_step *step = &path[i - 1];
 
-		if (path[i - 1].closed_root)
+		if (step->closed_root)
 			level++;
 		if (level <= most)
-			first = i - 1;
-		else
-			path[i - 1].node = NULL;
-		if (item->closed_slot) {
-			level--;
-			if (level < most)
-				most = level;
-		}
+			(*nodes)[--first] = (struct dom_node *) step->node;
+		if (step->closed_slot && --level < most)
+			most = level;
 	}
-	level = 0;
-	most = 0;
-	for (i = first; i < count; i++) {
-		if (i > at && path[i].closed_slot)
+	k = at + 1 - first;
+	memmove(*nodes, *nodes + first, k * sizeof(**nodes));
+	level = most = 0;
+	for (i = at + 1; i < evt->n_path; i++) {
+		if (path[i].closed_slot)
 			level++;
-		if (path[i].node != NULL && level <= most)
+		if (level <= most)
 			(*nodes)[k++] = (struct dom_node *) path[i].node;
-		if (i > at && path[i].closed_root) {
-			level--;
-			if (level < most)
-				most = level;
-		}
+		if (path[i].closed_root && --level < most)
+			most = level;
 	}
-	free(path);
 	return k;
 }
 
@@ -2662,7 +2645,8 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 	dom_document_event_internal *dei = NULL;
 	dom_node_internal *shown, *related, *before = NULL, *origin = target;
 	struct path_item *targets;
-	uint32_t ntargets, ntargets_allocated, targetnr;
+	uint32_t ntargets, ntargets_allocated, targetnr, path_size = 0;
+	bool mutation;
 	dom_document_window_handler window = NULL;
 	void *pw;
 
@@ -2690,7 +2674,8 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 	}
 
 	/* Increment semaphore if mutation event (c.f. _dom_node_readonly) */
-	if (_event_is_mutation(doc, evt)) {
+	mutation = _event_is_mutation(doc, evt);
+	if (mutation) {
 		doc->dispatching_mutation++;
 	}
 
@@ -2733,10 +2718,19 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 			shown = seen;
 		}
 
+		if (mutation == false) {
+			err = _dom_event_add_step(evt, &path_size, target,
+					before);
+			if (err != DOM_NO_ERR) {
+				ret = err;
+				goto cleanup;
+			}
+		}
+
 		/* A node that is in the document has the window above it,
 		 * except for load (DOM 2.9, "get the parent" of a document) */
 		if (target == (dom_node_internal *) doc &&
-				_event_is_mutation(doc, evt) == false &&
+				mutation == false &&
 				strcmp(dom_string_data(evt->type), "load") != 0)
 			window = doc->dei.window;
 
@@ -2886,6 +2880,10 @@ cleanup:
 		dom_node_unref(targets[ntargets].target);
 	}
 	free(targets);
+	while (evt->n_path > 0)
+		dom_node_unref(evt->path[--evt->n_path].node);
+	free(evt->path);
+	evt->path = NULL;
 
 	if (dei != NULL && dei->actions != NULL) {
 		dom_default_action_callback cb = dei->actions(evt->type,

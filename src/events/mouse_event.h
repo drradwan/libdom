@@ -26,7 +26,6 @@ struct dom_mouse_event {
 	uint32_t modifier_state;	/**< The modifier keys state */
 
 	unsigned short button;	/**< Which button is clicked */
-	dom_event_target *related_target;	/**< The related target */
 };
 
 /* Constructor */

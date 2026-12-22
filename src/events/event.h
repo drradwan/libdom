@@ -16,6 +16,13 @@
 
 #include "utils/list.h"
 
+/** A node an event goes by */
+struct dom_event_step {
+	struct dom_node_internal *node;	/**< With a reference */
+	bool closed_root;	/**< It is a closed shadow root */
+	bool closed_slot;	/**< A slot in one, which it was assigned to */
+};
+
 /* The private virtual table */
 struct dom_event_private_vtable {
 	void (*destroy)(dom_event *evt);
@@ -45,6 +52,9 @@ struct dom_event {
 	dom_event_target *origin;	/**< What it was dispatched to, while
 			 * it is; without a reference */
 	dom_event_target *related;	/**< What else it is about */
+	struct dom_event_step *path;	/**< The way it goes, while it is
+			 * dispatched: script can change the tree meanwhile */
+	uint32_t n_path;
 
 	bool custom;	/**< Whether this is a custom event */
 

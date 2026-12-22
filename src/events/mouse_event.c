@@ -209,7 +209,7 @@ dom_exception _dom_mouse_event_get_button(dom_mouse_event *evt,
 dom_exception _dom_mouse_event_get_related_target(dom_mouse_event *evt,
 		dom_event_target **et)
 {
-	*et = evt->related_target;
+	*et = dom_event_get_related((dom_event *) evt);
 
 	return DOM_NO_ERR;
 }
@@ -313,7 +313,9 @@ dom_exception _dom_mouse_event_init(dom_mouse_event *evt,
 	}
 	
 	evt->button = button;
-	evt->related_target = et;
+	/* Nothing changes while the event is in dispatch */
+	if (((dom_event *) evt)->in_dispatch == false)
+		dom_event_set_related((dom_event *) evt, et);
 
 	return _dom_ui_event_init(&evt->base, type, bubble, cancelable, view,
 			detail);
@@ -367,7 +369,9 @@ dom_exception _dom_mouse_event_init_ns(dom_mouse_event *evt,
 	}
 	
 	evt->button = button;
-	evt->related_target = et;
+	/* Nothing changes while the event is in dispatch */
+	if (((dom_event *) evt)->in_dispatch == false)
+		dom_event_set_related((dom_event *) evt, et);
 
 	return _dom_ui_event_init_ns(&evt->base, namespace, type, bubble,
 			cancelable, view, detail);

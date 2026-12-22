@@ -96,7 +96,11 @@ dom_exception dom_html_template_element_get_content(struct dom_node *node,
 		if (err == DOM_NO_ERR) {
 			err = dom_node_set_user_data(node, key, content,
 					content_handler, &old);
-			if (err != DOM_NO_ERR)
+			if (err == DOM_NO_ERR)
+				/* itself, to be known by */
+				dom_node_set_user_data(content, key, content,
+						NULL, &old);
+			else
 				dom_node_unref(content);
 		}
 	}
@@ -105,4 +109,21 @@ dom_exception dom_html_template_element_get_content(struct dom_node *node,
 	if (err == DOM_NO_ERR)
 		*result = (dom_document_fragment *) dom_node_ref(content);
 	return err;
+}
+
+/* Documented in dom/html/html_template_element.h */
+bool dom_node_is_in_template(struct dom_node *node)
+{
+	dom_node_internal *top = (dom_node_internal *) node;
+	dom_string *key;
+	void *mark = NULL;
+
+	while (top->parent != NULL)
+		top = top->parent;
+	if (top->type != DOM_DOCUMENT_FRAGMENT_NODE ||
+			content_key(&key) != DOM_NO_ERR)
+		return false;
+	dom_node_get_user_data(top, key, &mark);
+	dom_string_unref(key);
+	return mark == top;
 }

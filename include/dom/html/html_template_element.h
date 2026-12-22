@@ -32,6 +32,10 @@ bool dom_html_is_template(struct dom_node *node);
 dom_exception dom_html_template_element_get_content(struct dom_node *node,
 		struct dom_document_fragment **result);
 
+/** Whether a node is in what a template holds, which does nothing (HTML
+ * 4.12.3) */
+bool dom_node_is_in_template(struct dom_node *node);
+
 /**
  * Have what a template holds be another fragment, as the shadow root that the
  * parser made of it

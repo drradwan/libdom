@@ -236,8 +236,14 @@ void _dom_html_document_destroy(dom_node_internal *node)
 {
 	dom_html_document *doc = (dom_html_document *) node;
 
+	/* as in _dom_document_destroy() */
+	if (doc->base.finalising)
+		return;
+	doc->base.finalising = true;
 	if (_dom_html_document_finalise(doc) == true)
 		free(doc);
+	else
+		doc->base.finalising = false;
 }
 
 dom_exception _dom_html_document_copy(dom_node_internal *old,
